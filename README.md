@@ -1,0 +1,83 @@
+# Esp32Studio
+
+Editor y cargador de programas para placas **ESP32** en Windows, hecho para no perder horas buscando librerías que no funcionan.
+
+Hecho por **Luchotekk.Company**.
+
+## Novedades v4
+
+- **Mapa de pines** (pestaña Pines): qué hace cada GPIO de tu placa y cuáles evitar (flash, arranque, USB, solo entrada, ADC2 con WiFi). Al verificar, avisa si tu sketch usa un pin riesgoso y te lleva a la línea.
+- **Explicar fallo:** si el monitor muestra un "Guru Meditation", aparece el botón 💥 *Explicar fallo*: dice la causa en español y en qué función y línea de tu código pasó (con el `.elf` de la última compilación).
+- **Subir archivos (LittleFS):** si el sketch tiene carpeta `data/`, el botón 📁 la sube a la flash por USB. Revisa que quepa en la partición. Plantilla nueva: *Servidor web con archivos*.
+- **Proyectos reproducibles:** al compilar bien se guarda `esp32studio.json` (placa, partición, núcleo y versión de cada librería). Quien abra tu proyecto recibe la placa lista y la opción de instalar esas versiones exactas. Súbelo a GitHub junto al sketch.
+
+## Novedades v3: Bluetooth
+
+- **Terminal BLE:** pestaña "Bluetooth BLE" → Buscar dispositivo. Ves sus servicios y características, las lees, escribes y activas avisos. Si tiene UART (Nordic UART o HM-10) la terminal manda y recibe texto.
+- **Bluetooth Clásico:** los puertos COM de Bluetooth salen marcados con 🔵 en la lista; usa el monitor serie normal con ellos (el "entrante" no sirve, usa el otro).
+- **Plantillas:** BLE UART (el ESP32 aparece como `ESP32-Studio`), Escáner BLE y Bluetooth Serial (solo ESP32 normal: S3, C3 y C6 no tienen Bluetooth Clásico).
+- Necesita el Bluetooth de la PC encendido.
+
+## Novedades v2: WiFi
+
+- **Cargar por WiFi (OTA):** los ESP32 de tu red aparecen solos en la lista de puertos (📶). Si tu router no deja detectarlos, elige "Escribir IP…".
+- **Monitor por WiFi:** ves lo que imprime el ESP32 y le mandas texto sin cable (con `NetSerial` de la plantilla OTA).
+- **Plantillas WiFi:** OTA + Monitor por WiFi, Conectar a WiFi, Servidor web, Punto de acceso, WiFiManager y MQTT.
+- **Claves seguras:** el WiFi y la clave OTA van en `secrets.h`, que la plantilla deja en `.gitignore`.
+
+### Cómo usar OTA
+
+1. Pestaña **Plantillas** → "OTA + Monitor por WiFi" → Crear sketch.
+2. Pon tu red y clave en `secrets.h`.
+3. La primera vez, carga por USB.
+4. Refresca los puertos (⟳): aparece `📶 esp32studio (192.168.x.x)`. Elígelo y carga sin cable.
+
+Si dice "El ESP32 no respondió", permite `espota` en el Firewall de Windows (redes privadas).
+
+## Qué hace (v1)
+
+- **Editor de código** (el mismo motor de VS Code) con varios archivos por sketch (`.ino`, `.h`, `.cpp`).
+- **Placas listas:** ESP32 (30 pines), ESP32-S3, ESP32-C3 Mini y ESP32-C6.
+- **Compilar y cargar** con un botón. Elige la partición (Huge APP, Min SPIFFS, etc.).
+- **USB nativo automático:** si el puerto es el USB del propio chip (S3/C3/C6), activa *USB CDC On Boot* solo, para que `Serial` funcione.
+- **Monitor serie** con envío de texto.
+- **Librerías por módulo:** lista curada de la librería correcta para cada sensor o pantalla común en ESP32 (DHT, OLED, servo, NeoPixel, GPS…).
+- **Buscador de librerías** que filtra solo las compatibles con ESP32.
+- **Instalar librerías desde .zip.**
+- **"Este proyecto":** revisa los `#include` y te dice cuáles faltan y qué instalar.
+- **Errores explicados en español:** botón BOOT, puerto ocupado, programa muy grande, funciones viejas del núcleo 2.x (`ledcSetup`, timers), placa equivocada, brownout.
+
+## Requisitos
+
+- Windows 10/11
+- [Node.js](https://nodejs.org) 20 o más nuevo
+- [arduino-cli](https://arduino.github.io/arduino-cli/latest/installation/) en el PATH
+
+El soporte de placas ESP32 se instala desde la app la primera vez (unos 500 MB).
+
+## Usar
+
+```powershell
+npm install
+npm start
+```
+
+O doble clic en `iniciar.bat`.
+
+## Pruebas
+
+```powershell
+npm test            # traductor de errores
+node test/compile-templates.js esp32:esp32:esp32 esp32:esp32:esp32c6  # compila todas las plantillas
+npm run check-libs  # verifica que las librerías recomendadas existan y declaren ESP32
+```
+
+## Ideas para después
+
+- Subir archivos LittleFS por WiFi.
+- Editor de particiones propias.
+
+## Licencia
+
+MIT. Usa [arduino-cli](https://github.com/arduino/arduino-cli) (GPL-3.0) como programa externo y [Monaco Editor](https://github.com/microsoft/monaco-editor) (MIT).
+Esp32Studio no está afiliado a Arduino ni a Espressif.

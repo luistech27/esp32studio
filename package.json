@@ -1,0 +1,19 @@
+{
+  "name": "esp32studio",
+  "version": "4.0.0",
+  "description": "Editor y cargador para placas ESP32 sobre arduino-cli, con buscador de librerias compatibles.",
+  "main": "main.js",
+  "author": "Luchotekk.Company",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "check-libs": "node test/check-recommended.js"
+  },
+  "dependencies": {
+    "monaco-editor": "^0.52.2"
+  },
+  "devDependencies": {
+    "electron": "^38.0.0"
+  }
+}

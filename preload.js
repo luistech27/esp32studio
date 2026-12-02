@@ -1,0 +1,38 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+const on = ch => cb => ipcRenderer.on(ch, (_e, d) => cb(d));
+
+contextBridge.exposeInMainWorld('api', {
+  cliJson: args => ipcRenderer.invoke('cli:json', args),
+  cliStream: (id, args, opts) => ipcRenderer.invoke('cli:stream', id, args, opts),
+  otaStream: (id, platformPath, ip, pass, bin) => ipcRenderer.invoke('ota:stream', id, platformPath, ip, pass, bin),
+  cliKill: id => ipcRenderer.invoke('cli:kill', id),
+  onCliOut: on('cli:out'),
+  fromTemplate: files => ipcRenderer.invoke('fs:fromTemplate', files),
+  otaPass: dir => ipcRenderer.invoke('fs:otaPass', dir),
+  tcpOpen: host => ipcRenderer.invoke('tcp:open', host),
+  tcpSend: text => ipcRenderer.invoke('tcp:send', text),
+  tcpClose: () => ipcRenderer.invoke('tcp:close'),
+  onTcpData: on('tcp:data'),
+  onTcpClosed: on('tcp:closed'),
+  portNames: () => ipcRenderer.invoke('ports:names'),
+  onBleDevices: on('ble:devices'),
+  bleChoose: id => ipcRenderer.invoke('ble:choose', id),
+  toolStream: (id, exe, args) => ipcRenderer.invoke('tool:stream', id, exe, args),
+  toolExec: (exe, args) => ipcRenderer.invoke('tool:exec', exe, args),
+  readBuild: file => ipcRenderer.invoke('fs:readBuild', file),
+  exists: file => ipcRenderer.invoke('fs:exists', file),
+  dataSize: dir => ipcRenderer.invoke('fs:dataSize', dir),
+  writeProject: (dir, data) => ipcRenderer.invoke('fs:writeProject', dir, data),
+  monReopen: () => ipcRenderer.invoke('mon:reopen'),
+  monTarget: port => ipcRenderer.invoke('mon:target', port),
+  openSketch: () => ipcRenderer.invoke('fs:open'),
+  reopenSketch: dir => ipcRenderer.invoke('fs:reopen', dir),
+  newSketch: () => ipcRenderer.invoke('fs:new'),
+  newFile: dir => ipcRenderer.invoke('fs:newFile', dir),
+  writeFile: (file, content) => ipcRenderer.invoke('fs:write', file, content),
+  pickZip: () => ipcRenderer.invoke('dlg:zip'),
+  buildDir: () => ipcRenderer.invoke('app:buildDir'),
+  recommended: () => ipcRenderer.invoke('data:recommended'),
+  openUrl: url => ipcRenderer.invoke('open:url', url),
+});

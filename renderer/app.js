@@ -1,0 +1,664 @@
+/* global monaco, Errors, api */
+const $ = id => document.getElementById(id);
+const store = { get: (k, d) => localStorage.getItem(k) ?? d, set: (k, v) => localStorage.setItem(k, v) };
+
+const BOARDS = [
+  { id: 'esp32', name: 'ESP32 (30 pines)', fqbn: 'esp32:esp32:esp32', nativeUsb: false },
+  { id: 'esp32s3', name: 'ESP32-S3', fqbn: 'esp32:esp32:esp32s3', nativeUsb: true },
+  { id: 'esp32c3', name: 'ESP32-C3 Mini', fqbn: 'esp32:esp32:esp32c3', nativeUsb: true },
+  { id: 'esp32c6', name: 'ESP32-C6', fqbn: 'esp32:esp32:esp32c6', nativeUsb: true },
+];
+const USB_CHIPS = { '303A': 'USB nativo ESP32', '1A86': 'CH340', '10C4': 'CP210x', '0403': 'FTDI' };
+const SYSTEM_HEADERS = /^(Arduino|stdio|stdlib|string|math|stdint|stdbool|stddef|time|ctype|limits|assert|algorithm|vector|map|string|functional|memory|cstring|cstdlib|cmath|pgmspace|sdkconfig)\.h$|\/|^(esp_|freertos|driver|soc|hal|nvs|lwip|mbedtls|rom)/i;
+
+let editor = null;
+let sketch = null;            // { dir, name, files:[{name,path,content}] }
+const models = new Map();     // path -> { model, saved }
+let currentPath = null;
+let ports = [];
+let busy = false;
+let recommended = [];
+let installedNames = new Map(); // nombre -> versión
+const manualIps = new Set(store.get('manualIps', '').split(',').filter(Boolean));
+
+// ---------- Salida ----------
+const out = $('out');
+function log(text, cls) {
+  const s = document.createElement('span');
+  if (cls) s.className = cls;
+  s.textContent = text;
+  out.append(s);
+  out.scrollTop = out.scrollHeight;
+}
+function showBottom(tab) {
+  document.querySelectorAll('[data-btab]').forEach(b => b.classList.toggle('active', b.dataset.btab === tab));
+  document.querySelectorAll('.btab').forEach(t => (t.hidden = t.id !== 'btab-' + tab));
+}
+let streamId = 0;
+let streamBuf = '';
+api.onCliOut(({ id, text }) => { if (id === streamId) { streamBuf += text; log(text); } });
+
+// Corre arduino-cli mostrando la salida; devuelve { code, text }.
+async function run(args, opts) {
+  streamId++;
+  streamBuf = '';
+  showBottom('out');
+  log('\n> arduino-cli ' + args.map(a => (a.startsWith('password=') ? 'password=***' : a)).join(' ') + '\n', 'ok-line');
+  const code = await api.cliStream(streamId, args, opts);
+  if (code === -2) noCli();
+  return { code, text: streamBuf };
+}
+async function runOta(platformPath, ip, pass, bin) {
+  streamId++;
+  streamBuf = '';
+  showBottom('out');
+  log(`\n> espota -i ${ip} -f ${bin}${pass ? ' -a ***' : ''}\n`, 'ok-line');
+  const code = await api.otaStream(streamId, platformPath, ip, pass, bin);
+  return { code, text: streamBuf };
+}
+function noCli() {
+  banner('No se encontró <b>arduino-cli</b>. Instálalo y reinicia Esp32Studio.', 'Descargar arduino-cli', () => api.openUrl('https://arduino.github.io/arduino-cli/latest/installation/'));
+}
+function banner(html, btnText, onClick) {
+  const b = $('banner');
+  b.innerHTML = '<span></span>';
+  b.firstChild.innerHTML = html;
+  if (btnText) { const btn = document.createElement('button'); btn.textContent = btnText; btn.onclick = onClick; b.append(btn); }
+  b.hidden = false;
+}
+
+// ---------- Diagnóstico de errores ----------
+function showDiag(text) {
+  const d = $('diag');
+  d.innerHTML = '';
+  for (const r of Errors.explain(text)) {
+    const el = document.createElement('div');
+    el.className = 'diag';
+    el.innerHTML = '<div><b></b><span></span></div>';
+    el.querySelector('b').textContent = '💡 ' + r.title;
+    el.querySelector('span').textContent = r.fix;
+    if (r.action) {
+      const btn = document.createElement('button');
+      btn.textContent = r.action.label;
+      btn.onclick = () => doAction(r.action);
+      el.append(btn);
+    }
+    d.append(el);
+  }
+}
+function doAction(a) {
+  if (a.type === 'partition') { $('partition').value = a.value; store.set('partition', a.value); updateStatus(); compile(false); }
+  if (a.type === 'search') findHeader(a.value);
+}
+
+// ---------- Placa / puerto ----------
+function board() { return BOARDS.find(b => b.id === $('board').value) || BOARDS[0]; }
+function fqbn() {
+  const b = board();
+  const opts = [];
+  if ($('partition').value !== 'default') opts.push('PartitionScheme=' + $('partition').value);
+  if (b.nativeUsb && $('cdc').checked) opts.push('CDCOnBoot=cdc');
+  return b.fqbn + (opts.length ? ':' + opts.join(',') : '');
+}
+function updateStatus() {
+  const b = board();
+  $('cdcWrap').hidden = !b.nativeUsb;
+  $('stBoard').textContent = `${b.name} · ${$('port').value || 'sin puerto'} · ${fqbn()}`;
+}
+async function refreshPorts() {
+  const [r, names] = await Promise.all([api.cliJson(['board', 'list', '--discovery-timeout', '3s']), api.portNames()]); // la red (mDNS) tarda más que USB
+  if (r.error === 'NO_CLI') return noCli();
+  ports = (r.data?.detected_ports || []).map(p => p.port).filter(p => p.protocol === 'serial' || p.protocol === 'network');
+  for (const ip of manualIps) if (!ports.some(p => p.address === ip)) ports.push({ address: ip, protocol: 'network', properties: {} });
+  const sel = $('port');
+  const prev = sel.value || store.get('port', '');
+  sel.innerHTML = '<option value="">— ninguno —</option>';
+  for (const p of ports) {
+    const vid = (p.properties?.vid || '').replace(/^0x/i, '').toUpperCase();
+    const net = p.protocol === 'network';
+    const win = names[p.address];
+    const extra = USB_CHIPS[vid] || (win?.bt ? 'Bluetooth' + (win.btIncoming ? ' (entrante, usa el otro)' : '') : win?.name?.slice(0, 30));
+    const label = net ? `📶 ${(p.properties?.hostname || 'WiFi').replace(/\.local\.?$/, '')} (${p.address})` : (win?.bt ? '🔵 ' : '') + p.address + (extra ? ` · ${extra}` : '');
+    const o = new Option(label, p.address);
+    o.dataset.vid = vid;
+    if (net) o.dataset.net = '1';
+    sel.append(o);
+  }
+  sel.append(new Option('📶 Escribir IP…', '__ip'));
+  if (ports.some(p => p.address === prev)) sel.value = prev;
+  onPortChange();
+}
+function isNet() { return $('port').selectedOptions[0]?.dataset.net === '1'; }
+function onPortChange() {
+  $('ipInput').hidden = $('port').value !== '__ip';
+  if ($('port').value === '__ip') return $('ipInput').focus();
+  store.set('port', $('port').value);
+  const vid = $('port').selectedOptions[0]?.dataset.vid;
+  // Placas con USB nativo necesitan CDC On Boot para que Serial salga por ese USB.
+  if (vid) $('cdc').checked = vid === '303A';
+  updateStatus();
+}
+
+// ---------- Núcleo ESP32 ----------
+async function checkCore() {
+  const r = await api.cliJson(['core', 'list']);
+  if (r.error === 'NO_CLI') return noCli();
+  const esp = (r.data?.platforms || []).find(p => p.id === 'esp32:esp32');
+  if (esp) {
+    $('stCore').textContent = 'Núcleo ESP32 ' + (esp.installed_version || '');
+    return;
+  }
+  $('stCore').textContent = 'Núcleo ESP32 no instalado';
+  banner('Falta el soporte de placas ESP32 (unos 500 MB, solo una vez).', 'Instalar soporte ESP32', async () => {
+    $('banner').hidden = true;
+    await run(['core', 'update-index']);
+    const { code } = await run(['core', 'install', 'esp32:esp32']);
+    log(code === 0 ? '\n✔ Soporte ESP32 instalado\n' : '\n✖ No se pudo instalar\n', code === 0 ? 'ok-line' : 'err-line');
+    checkCore();
+  });
+}
+
+// ---------- Editor y archivos ----------
+function loadMonaco() {
+  return new Promise(resolve => {
+    require.config({ paths: { vs: '../node_modules/monaco-editor/min/vs' } });
+    require(['vs/editor/editor.main'], () => {
+      monaco.editor.defineTheme('esp', {
+        base: 'vs-dark', inherit: true, rules: [],
+        colors: { 'editor.background': '#0b1020', 'editor.lineHighlightBackground': '#16203d', 'editorLineNumber.foreground': '#4a5784' },
+      });
+      editor = monaco.editor.create($('editor'), { theme: 'esp', fontSize: 14, minimap: { enabled: false }, automaticLayout: true, tabSize: 2, scrollBeyondLastLine: false });
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, saveAll);
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyR, () => compile(false));
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyU, () => compile(true));
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyO, openSketch);
+      resolve();
+    });
+  });
+}
+function langOf(name) { return /\.(ino|h|hpp|cpp|c)$/i.test(name) ? 'cpp' : 'plaintext'; }
+
+function setSketch(s) {
+  if (!s) return;
+  if (s.error) return alert(s.error);
+  if (!s.files.some(f => f.name === s.name + '.ino')) alert(`Ojo: el archivo principal debe llamarse ${s.name}.ino (igual que su carpeta) o no va a compilar.`);
+  if (!s.files.length) return;
+  models.forEach(m => m.model.dispose());
+  models.clear();
+  sketch = s;
+  store.set('sketch', s.dir);
+  for (const f of s.files) addModel(f);
+  $('sketchName').textContent = s.name;
+  $('empty').hidden = true;
+  renderFiles();
+  openFile(s.files[0].path);
+  document.title = s.name + ' — Esp32Studio';
+  window.V4?.sketchOpened(s);
+}
+function addModel(f) {
+  const model = monaco.editor.createModel(f.content, langOf(f.name), monaco.Uri.file(f.path));
+  const entry = { model, saved: model.getAlternativeVersionId(), name: f.name, path: f.path };
+  model.onDidChangeContent(renderFiles);
+  models.set(f.path, entry);
+}
+function isDirty(e) { return e.model.getAlternativeVersionId() !== e.saved; }
+function renderFiles() {
+  const ul = $('fileList');
+  ul.innerHTML = '';
+  for (const e of models.values()) {
+    const li = document.createElement('li');
+    li.textContent = e.name;
+    li.title = e.path;
+    li.tabIndex = 0;
+    li.classList.toggle('active', e.path === currentPath);
+    li.classList.toggle('dirty', isDirty(e));
+    li.onclick = () => openFile(e.path);
+    li.onkeydown = ev => ev.key === 'Enter' && openFile(e.path);
+    ul.append(li);
+  }
+}
+function openFile(p) {
+  currentPath = p;
+  editor.setModel(models.get(p).model);
+  editor.focus();
+  renderFiles();
+}
+async function saveAll() {
+  for (const e of models.values()) {
+    if (!isDirty(e)) continue;
+    await api.writeFile(e.path, e.model.getValue());
+    e.saved = e.model.getAlternativeVersionId();
+  }
+  renderFiles();
+}
+async function openSketch() { setSketch(await api.openSketch()); }
+async function newSketch() { setSketch(await api.newSketch()); }
+
+// ---------- Compilar / cargar ----------
+// Carpeta de compilación propia por sketch+placa: arduino-cli en Windows falla al limpiar
+// la carpeta compartida cuando cambias de placa, y así cada placa conserva su caché.
+async function buildPathFor() {
+  const key = sketch.dir + '|' + fqbn();
+  let h = 0;
+  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) | 0;
+  return `${await api.buildDir()}/${sketch.name}-${(h >>> 0).toString(16)}`;
+}
+// Propiedades del núcleo para esta placa (rutas de espota, addr2line, mklittlefs, esptool…).
+const propCache = new Map();
+async function buildProps() {
+  const key = sketch.dir + '|' + fqbn();
+  if (!propCache.has(key)) {
+    const r = await api.cliJson(['compile', '-b', fqbn(), '--show-properties=expanded', sketch.dir]);
+    propCache.set(key, r.data?.builder_result?.build_properties || []);
+  }
+  const props = propCache.get(key);
+  return k => props.find(l => l.startsWith(k + '='))?.slice(k.length + 1);
+}
+async function compile(upload) {
+  if (busy) return;
+  if (!sketch) return alert('Primero abre o crea un sketch.');
+  const port = $('port').value;
+  if (upload && (!port || port === '__ip')) return alert('Elige el puerto de la placa (COM o WiFi).');
+  const ota = upload && isNet();
+  busy = true;
+  $('btnVerify').disabled = $('btnUpload').disabled = true;
+  $('diag').innerHTML = '';
+  await saveAll();
+  const wasMonitoring = monOn;
+  if (upload && monOn) await stopMonitor(); // el monitor ocupa el puerto
+  const buildPath = await buildPathFor();
+  const args = ['compile', '-b', fqbn(), '--warnings', 'default', '--build-path', buildPath];
+  if (upload && !ota) args.push('-u', '-p', port);
+  args.push(sketch.dir);
+  const t0 = Date.now();
+  let { code, text } = await run(args);
+  if (ota && code === 0) {
+    // La carga va aparte con espota y el .bin ya compilado; la clave sale de secrets.h.
+    const prop = await buildProps();
+    const bin = `${buildPath}/${prop('build.project_name')}.bin`;
+    ({ code, text } = await runOta(prop('runtime.platform.path'), port, await api.otaPass(sketch.dir), bin));
+  }
+  const secs = ((Date.now() - t0) / 1000).toFixed(1);
+  if (code === 0) log(`\n✔ ${upload ? 'Cargado' : 'Compilado'} en ${secs} s\n`, 'ok-line');
+  else log(`\n✖ Falló (${secs} s)\n`, 'err-line');
+  showDiag(text); // también avisa cosas como librerías duplicadas aunque compile bien
+  window.V4?.afterCompile(code === 0);
+  busy = false;
+  $('btnVerify').disabled = $('btnUpload').disabled = false;
+  if (upload && code === 0 && wasMonitoring) {
+    showBottom('mon');
+    if (ota) return reopenWifiMonitor();
+    await new Promise(r => setTimeout(r, 1500)); // espera a que el USB nativo reaparezca
+    await api.monReopen();
+  }
+}
+
+// ---------- Monitor serie ----------
+let monOn = false;
+const mon = $('mon');
+function monAppend(text) {
+  mon.textContent += text;
+  if (mon.textContent.length > 200000) mon.textContent = mon.textContent.slice(-150000);
+  if ($('autoscroll').checked) mon.scrollTop = mon.scrollHeight;
+  if (/Brownout detector was triggered/i.test(text)) showDiag(text);
+  window.V4?.watchCrash(text);
+}
+let serial = null; // { port, reader }
+let wifiMon = false;
+function monConnected(label) {
+  monOn = true;
+  monAppend(`\n--- Conectado a ${label} ---\n`);
+  $('btnMon').textContent = 'Desconectar';
+  $('monDot').classList.add('on');
+}
+async function startMonitor() {
+  const portName = $('port').value;
+  if (!portName || portName === '__ip') return alert('Elige el puerto (COM o WiFi).');
+  if (isNet()) {
+    if (!(await api.tcpOpen(portName))) {
+      monAppend(`\n--- No se pudo conectar a ${portName}:23. ¿El sketch usa NetSerial (plantilla "OTA + Monitor por WiFi")? ---\n`);
+      return false;
+    }
+    wifiMon = true;
+    monConnected(`${portName} por WiFi`);
+    return true;
+  }
+  try {
+    await api.monTarget(portName);
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: Number($('baud').value) });
+    // DTR y RTS juntos: no reinicia la placa y el USB nativo (S3/C3/C6) sí manda datos.
+    await port.setSignals({ dataTerminalReady: true, requestToSend: true });
+    serial = { port, reader: port.readable.getReader() };
+  } catch (e) {
+    monAppend(`\n--- No se pudo abrir ${portName}: ${e.message} ---\n`);
+    showDiag('could not open port ' + e.message);
+    return;
+  }
+  monConnected(`${portName} @ ${$('baud').value}`);
+  readLoop(serial);
+  return true;
+}
+// Tras cargar por WiFi el ESP32 reinicia y tarda en volver a la red.
+async function reopenWifiMonitor() {
+  monAppend('\n--- Esperando a que el ESP32 vuelva a la red… ---\n');
+  for (let i = 0; i < 12; i++) {
+    await new Promise(r => setTimeout(r, 2500));
+    if (monOn) return;
+    if (await api.tcpOpen($('port').value)) { wifiMon = true; return monConnected(`${$('port').value} por WiFi`); }
+  }
+  monAppend('--- No volvió a conectarse; presiona Conectar ---\n');
+}
+api.onTcpData(monAppend);
+api.onTcpClosed(() => {
+  if (!wifiMon) return;
+  if (monOn) monAppend('\n--- Se cerró la conexión WiFi ---\n');
+  wifiMon = false;
+  setMonOff();
+});
+async function readLoop(s) {
+  const dec = new TextDecoder();
+  try {
+    for (;;) {
+      const { value, done } = await s.reader.read();
+      if (done) break;
+      monAppend(dec.decode(value, { stream: true }));
+    }
+  } catch { if (monOn) monAppend('\n--- Se desconectó la placa ---\n'); }
+  if (serial === s) { serial = null; await s.port.close().catch(() => {}); setMonOff(); }
+}
+async function monSend(text) {
+  if (wifiMon) return api.tcpSend(text);
+  if (!serial) return;
+  const w = serial.port.writable.getWriter();
+  await w.write(new TextEncoder().encode(text));
+  w.releaseLock();
+}
+async function stopMonitor() {
+  if (wifiMon) { wifiMon = false; setMonOff(); return api.tcpClose(); }
+  const s = serial;
+  serial = null;
+  setMonOff();
+  if (!s) return;
+  await s.reader.cancel().catch(() => {});
+  s.reader.releaseLock();
+  await s.port.close().catch(() => {});
+}
+function setMonOff() {
+  monOn = false;
+  $('btnMon').textContent = 'Conectar';
+  $('monDot').classList.remove('on');
+}
+
+// ---------- Librerías ----------
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+function espOk(arch) { return (arch || []).some(a => a === '*' || a.toLowerCase().includes('esp32')); }
+
+async function refreshInstalled() {
+  const r = await api.cliJson(['lib', 'list']);
+  installedNames = new Map((r.data?.installed_libraries || []).map(x => [x.library.name, x.library.version]));
+  return r.data?.installed_libraries || [];
+}
+function installBtn(name) {
+  const v = installedNames.get(name);
+  const b = el('button', v ? '' : 'primary', v ? `Instalada ${v}` : 'Instalar');
+  b.disabled = !!v;
+  b.onclick = async () => {
+    b.disabled = true;
+    b.textContent = 'Instalando…';
+    const { code } = await run(['lib', 'install', name]);
+    await refreshInstalled();
+    b.textContent = code === 0 ? `Instalada ${installedNames.get(name) || ''}` : 'Reintentar';
+    b.disabled = code === 0;
+    b.className = code === 0 ? '' : 'primary';
+  };
+  return b;
+}
+function libLine(name, extra) {
+  const line = el('div', 'libline');
+  const left = el('span', null, name);
+  if (extra) left.append(' ', extra);
+  line.append(left, installBtn(name));
+  return line;
+}
+
+function renderRec() {
+  const q = $('recFilter').value.toLowerCase();
+  const list = $('recList');
+  list.innerHTML = '';
+  for (const m of recommended) {
+    const hay = (m.module + ' ' + m.libs.join(' ') + ' ' + m.headers.join(' ')).toLowerCase();
+    if (q && !hay.includes(q)) continue;
+    const c = el('div', 'card');
+    c.append(el('h4', null, m.module));
+    if (!m.libs.length) c.append(el('p', null, 'No necesita librería.'));
+    m.libs.forEach(n => c.append(libLine(n)));
+    if (m.note) c.append(el('p', 'note', m.note));
+    list.append(c);
+  }
+  if (!list.children.length) list.append(el('p', 'hint', 'Ningún módulo coincide. Prueba en la pestaña Buscar.'));
+}
+
+async function search(q) {
+  const list = $('searchList');
+  list.innerHTML = '';
+  list.append(el('p', 'hint', 'Buscando…'));
+  const words = q.trim().split(/\s+/).filter(Boolean);
+  let r = await api.cliJson(['lib', 'search', ...words]);
+  if (!r.ok && /index/i.test(String(r.error))) { // primera vez: no hay índice descargado
+    await api.cliJson(['lib', 'update-index']);
+    r = await api.cliJson(['lib', 'search', ...words]);
+  }
+  list.innerHTML = '';
+  if (!r.ok) return list.append(el('p', 'hint', 'Error: ' + r.error));
+  let libs = r.data?.libraries || [];
+  const total = libs.length;
+  if ($('onlyEsp').checked) libs = libs.filter(l => espOk(l.latest?.architectures));
+  // Primero: nombre exacto, luego las que lo contienen, y las hechas para ESP32.
+  const ql = q.toLowerCase();
+  const score = l => { const n = l.name.toLowerCase(); return (n === ql) * 4 + n.includes(ql) * 2 + /esp32/.test(n); };
+  libs.sort((a, b) => score(b) - score(a));
+  list.append(el('p', 'hint', `${libs.length} compatibles de ${total} encontradas` + (libs.length > 60 ? ' (mostrando 60)' : '')));
+  for (const l of libs.slice(0, 60)) {
+    const lt = l.latest || {};
+    const c = el('div', 'card');
+    const h = el('h4', null, l.name);
+    const arch = lt.architectures || [];
+    h.append(el('span', 'badge ' + (espOk(arch) ? 'ok' : 'err'), espOk(arch) ? (arch.includes('*') ? 'Todas las placas' : 'ESP32 ✓') : 'No declara ESP32'));
+    c.append(h);
+    c.append(el('p', null, `${lt.author || ''} · v${lt.version || '?'}`));
+    if (lt.sentence) c.append(el('p', null, lt.sentence));
+    const line = el('div', 'libline');
+    if (lt.website) { const a = el('button', 'small', 'Web'); a.onclick = () => api.openUrl(lt.website); line.append(a); } else line.append(el('span'));
+    line.append(installBtn(l.name));
+    c.append(line);
+    list.append(c);
+  }
+}
+
+async function renderInstalled() {
+  const list = $('installedList');
+  list.innerHTML = '';
+  const libs = (await refreshInstalled()).filter(x => x.library.location === 'user');
+  if (!libs.length) list.append(el('p', 'hint', 'No tienes librerías instaladas.'));
+  for (const x of libs) {
+    const L = x.library;
+    const c = el('div', 'card');
+    const h = el('h4', null, L.name);
+    h.append(el('span', 'badge info', 'v' + L.version));
+    if (L.architectures && !espOk(L.architectures)) h.append(el('span', 'badge warn', 'No declara ESP32'));
+    c.append(h);
+    if (L.sentence) c.append(el('p', null, L.sentence));
+    const line = el('div', 'libline');
+    line.append(el('span'));
+    const del = el('button', null, 'Desinstalar');
+    del.onclick = async () => {
+      if (!confirm(`¿Desinstalar ${L.name}?`)) return;
+      await run(['lib', 'uninstall', L.name]);
+      renderInstalled();
+    };
+    line.append(del);
+    c.append(line);
+    list.append(c);
+  }
+}
+
+async function installZip() {
+  const zip = await api.pickZip();
+  if (!zip) return;
+  const { code } = await run(['lib', 'install', '--zip-path', zip], { unsafeInstall: true });
+  log(code === 0 ? '\n✔ Librería instalada desde .zip\n' : '\n✖ No se pudo instalar el .zip (¿tiene la estructura de librería Arduino?)\n', code === 0 ? 'ok-line' : 'err-line');
+  renderInstalled();
+}
+
+// Revisa los #include del sketch contra lo instalado.
+async function scanIncludes() {
+  const list = $('projectList');
+  list.innerHTML = '';
+  if (!sketch) return list.append(el('p', 'hint', 'Abre un sketch primero.'));
+  await saveAll();
+  const includes = new Set();
+  for (const e of models.values()) for (const m of e.model.getValue().matchAll(/^\s*#\s*include\s*[<"]([^>"]+)[>"]/gm)) includes.add(m[1]);
+  const local = new Set([...models.values()].map(e => e.name));
+  const r = await api.cliJson(['lib', 'list', '--all', '--fqbn', board().fqbn]);
+  const provides = new Map();
+  for (const x of r.data?.installed_libraries || []) for (const h of x.library.provides_includes || []) provides.set(h, x.library);
+  if (!includes.size) list.append(el('p', 'hint', 'El sketch no tiene #include.'));
+  for (const h of includes) {
+    const c = el('div', 'card');
+    const t = el('h4', null, h);
+    c.append(t);
+    if (local.has(h)) t.append(el('span', 'badge ok', 'Archivo del sketch'));
+    else if (provides.has(h)) {
+      const L = provides.get(h);
+      t.append(el('span', 'badge ok', L.location === 'user' ? 'Instalada' : 'Viene con el ESP32'));
+      c.append(el('p', null, `${L.name} v${L.version}`));
+    } else if (SYSTEM_HEADERS.test(h)) t.append(el('span', 'badge info', 'Del sistema'));
+    else {
+      t.append(el('span', 'badge err', 'Falta'));
+      const rec = recommended.find(m => m.headers.includes(h));
+      if (rec) { c.append(el('p', null, 'Recomendada para ' + rec.module + ':')); rec.libs.forEach(n => c.append(libLine(n))); }
+      else { const b = el('button', null, 'Buscar librería'); b.onclick = () => findHeader(h); c.append(b); }
+    }
+    list.append(c);
+  }
+}
+
+// ---------- Plantillas ----------
+function renderTemplates() {
+  const list = $('tplList');
+  list.innerHTML = '';
+  for (const t of Templates.TEMPLATES) {
+    const c = el('div', 'card');
+    const h = el('h4', null, t.name);
+    if (t.boards) h.append(el('span', 'badge warn', 'Solo ' + t.boards.map(id => BOARDS.find(b => b.id === id).name).join(', ')));
+    c.append(h);
+    c.append(el('p', null, t.desc));
+    const files = Object.keys(t.files).map(f => (f === 'main.ino' ? '<sketch>.ino' : f)).join(', ');
+    c.append(el('p', null, 'Archivos: ' + files));
+    t.libs.forEach(n => c.append(libLine(n)));
+    const line = el('div', 'libline');
+    line.append(el('span'));
+    const b = el('button', 'primary', 'Crear sketch');
+    b.onclick = async () => {
+      if (t.boards && !t.boards.includes(board().id) && !confirm(`Esta plantilla no funciona en ${board().name}. ¿Crearla de todos modos?`)) return;
+      const s = await api.fromTemplate(t.files);
+      if (!s) return;
+      setSketch(s);
+      const sec = [...models.values()].find(e => e.name === 'secrets.h');
+      if (sec) {
+        openFile(sec.path);
+        showBottom('out');
+        log('\nℹ Pon el nombre y la clave de tu WiFi en secrets.h (no se sube a GitHub). La primera carga va por USB.\n', 'ok-line');
+      }
+    };
+    line.append(b);
+    c.append(line);
+    list.append(c);
+  }
+}
+
+function showSide(tab) {
+  document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.tab').forEach(t => (t.hidden = t.id !== 'tab-' + tab));
+  if (tab === 'installed') renderInstalled();
+  if (tab === 'project') scanIncludes();
+  if (tab === 'pins') window.V4?.renderPins();
+}
+function findHeader(h) {
+  const rec = recommended.find(m => m.headers.includes(h));
+  if (rec) { $('recFilter').value = h; showSide('rec'); renderRec(); return; }
+  $('searchQ').value = h.replace(/\.h(pp)?$/i, '');
+  showSide('search');
+  search($('searchQ').value);
+}
+
+// ---------- Arranque ----------
+async function init() {
+  for (const b of BOARDS) $('board').append(new Option(b.name, b.id));
+  $('board').value = store.get('board', 'esp32');
+  $('partition').value = store.get('partition', 'default');
+  $('baud').value = store.get('baud', '115200');
+
+  $('board').onchange = () => { store.set('board', $('board').value); updateStatus(); window.V4?.renderPins(); };
+  $('partition').onchange = () => { store.set('partition', $('partition').value); updateStatus(); };
+  $('cdc').onchange = updateStatus;
+  $('port').onchange = onPortChange;
+  $('baud').onchange = async () => { store.set('baud', $('baud').value); if (monOn) { await stopMonitor(); startMonitor(); } };
+  $('btnPorts').onclick = refreshPorts;
+  $('btnNew').onclick = $('emptyNew').onclick = newSketch;
+  $('btnOpen').onclick = $('emptyOpen').onclick = openSketch;
+  $('btnSave').onclick = saveAll;
+  $('btnVerify').onclick = () => compile(false);
+  $('btnUpload').onclick = () => compile(true);
+  $('btnNewFile').onclick = async () => {
+    if (!sketch) return;
+    const f = await api.newFile(sketch.dir);
+    if (!f) return;
+    if (f.error) return alert(f.error);
+    if (!models.has(f.path)) addModel(f);
+    openFile(f.path);
+  };
+  $('btnMon').onclick = () => (monOn ? stopMonitor() : startMonitor());
+  $('monInput').onkeydown = e => {
+    if (e.key !== 'Enter' || !monOn) return;
+    monSend(e.target.value + $('eol').value.replace('\\r', '\r').replace('\\n', '\n'));
+    e.target.value = '';
+  };
+  $('btnClear').onclick = () => {
+    if (!$('btab-mon').hidden) { mon.textContent = ''; window.V4?.clearCrash(); }
+    else if (!$('btab-ble').hidden) $('bleLog').textContent = '';
+    else { out.textContent = ''; $('diag').innerHTML = ''; }
+  };
+  document.querySelectorAll('[data-btab]').forEach(b => (b.onclick = () => showBottom(b.dataset.btab)));
+  document.querySelectorAll('[data-tab]').forEach(b => (b.onclick = () => showSide(b.dataset.tab)));
+  $('recFilter').oninput = renderRec;
+  $('searchForm').onsubmit = e => { e.preventDefault(); if ($('searchQ').value.trim()) search($('searchQ').value); };
+  $('onlyEsp').onchange = () => $('searchQ').value.trim() && search($('searchQ').value);
+  $('btnZip').onclick = installZip;
+  $('btnIndex').onclick = async () => { await run(['lib', 'update-index']); renderInstalled(); };
+  $('btnScan').onclick = scanIncludes;
+  $('ipInput').onkeydown = e => {
+    if (e.key !== 'Enter') return;
+    const ip = e.target.value.trim();
+    if (!/^[\w.-]+$/.test(ip)) return;
+    manualIps.add(ip);
+    store.set('manualIps', [...manualIps].join(','));
+    store.set('port', ip);
+    e.target.value = '';
+    refreshPorts();
+  };
+  window.onbeforeunload = e => { if ([...models.values()].some(isDirty)) { e.returnValue = false; saveAll().then(() => window.close()); } };
+
+  updateStatus();
+  recommended = await api.recommended();
+  await loadMonaco();
+  const last = store.get('sketch');
+  if (last) setSketch(await api.reopenSketch(last));
+  await refreshInstalled();
+  renderRec();
+  renderTemplates();
+  checkCore();
+  refreshPorts();
+}
+init();

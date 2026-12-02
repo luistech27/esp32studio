@@ -1,0 +1,201 @@
+/* global api, $, el, store, Pins, Crash, Flash, BOARDS, board, fqbn, sketch, models, editor, openFile, log, showBottom,
+   updateStatus, refreshInstalled, installedNames, run, banner, busy, monOn, stopMonitor, isNet, buildPathFor, buildProps, streamId, streamBuf */
+// v4: mapa de pines, decodificador de fallos, subir archivos LittleFS y esp32studio.json. Va después de app.js.
+const V4 = (() => {
+  const allModels = () => [...models.values()];
+  const codeFiles = () => allModels().filter(e => /\.(ino|h|hpp|cpp|c)$/i.test(e.name));
+
+  function goTo(path, line) {
+    const e = models.get(path) || allModels().find(m => m.name.toLowerCase() === path.split(/[\\/]/).pop().toLowerCase());
+    if (!e) return;
+    openFile(e.path);
+    editor.revealLineInCenter(line);
+    editor.setPosition({ lineNumber: line, column: 1 });
+  }
+  function diagBox(title, text, cls) {
+    const d = el('div', 'diag' + (cls ? ' ' + cls : ''));
+    const body = el('div');
+    body.append(el('b', null, title), el('span', null, text));
+    d.append(body);
+    $('diag').append(d);
+    return body;
+  }
+
+  // ---------- Pines ----------
+  function pinIssues() {
+    if (!sketch) return [];
+    const files = codeFiles();
+    return files.flatMap(e => {
+      const shared = files.filter(o => o !== e).map(o => o.model.getValue()).join('\n');
+      return Pins.check(e.model.getValue(), board().id, shared).map(f => ({ ...f, path: e.path, file: e.name }));
+    });
+  }
+  function issueRow(f) {
+    const b = el('button', 'small ' + (f.level === 'danger' ? 'bad' : 'warnb'), `${f.file}:${f.line}`);
+    b.onclick = () => goTo(f.path, f.line);
+    const row = el('div', 'pin-issue');
+    row.append(b, el('span', null, ' ' + f.msg));
+    return row;
+  }
+  function renderPins() {
+    if ($('tab-pins').hidden) return;
+    const box = $('pinIssues');
+    box.innerHTML = '';
+    const issues = pinIssues();
+    if (sketch) box.append(el('p', 'hint', issues.length ? `Tu sketch (${sketch.name}):` : `Tu sketch no usa pines riesgosos en ${board().name}.`));
+    issues.forEach(f => box.append(issueRow(f)));
+    const used = new Set(issues.map(f => f.gpio));
+    const t = $('pinTable');
+    t.innerHTML = '<tr><th>GPIO</th><th>Usos</th><th>Aviso</th></tr>';
+    for (const p of Pins.table(board().id)) {
+      const tr = el('tr', used.has(p.gpio) ? 'used' : '');
+      tr.append(el('td', null, String(p.gpio)), el('td', null, p.tags.join(' · ')));
+      const td = el('td');
+      if (p.risk) td.append(el('span', 'badge ' + (p.risk === 'danger' ? 'err' : 'warn'), p.risk === 'danger' ? 'peligro' : 'ojo'), ' ' + p.note);
+      tr.append(td);
+      t.append(tr);
+    }
+  }
+
+  // ---------- Después de compilar: avisos de pines y esp32studio.json ----------
+  async function afterCompile(ok) {
+    const issues = pinIssues();
+    if (issues.length) {
+      const body = diagBox(`📌 ${issues.length} aviso(s) de pines en ${board().name}`, 'Clic para ir a la línea. Detalles en la pestaña Pines.');
+      issues.slice(0, 6).forEach(f => body.append(issueRow(f)));
+    }
+    if (ok) await saveProject();
+  }
+  async function saveProject() {
+    const includes = new Set();
+    for (const e of codeFiles()) for (const m of e.model.getValue().matchAll(/^\s*#\s*include\s*[<"]([^>"]+)[>"]/gm)) includes.add(m[1]);
+    const r = await api.cliJson(['lib', 'list', '--all', '--fqbn', board().fqbn]);
+    const libs = {};
+    for (const x of r.data?.installed_libraries || []) {
+      const L = x.library;
+      if (L.location === 'user' && (L.provides_includes || []).some(h => includes.has(h))) libs[L.name] = L.version;
+    }
+    const core = (await api.cliJson(['core', 'list'])).data?.platforms?.find(p => p.id === 'esp32:esp32')?.installed_version;
+    const cdc = board().nativeUsb ? $('cdc').checked : undefined;
+    await api.writeProject(sketch.dir, { board: board().id, partition: $('partition').value, cdc, core, libs });
+  }
+  // Al abrir: aplica placa y opciones guardadas y ofrece instalar las librerías en su versión.
+  async function sketchOpened(s) {
+    $('btnFs').hidden = !s.hasData;
+    clearCrash();
+    renderPins();
+    const p = s.project;
+    if (!p) return;
+    if (BOARDS.some(b => b.id === p.board)) { $('board').value = p.board; store.set('board', p.board); }
+    if ([...$('partition').options].some(o => o.value === p.partition)) { $('partition').value = p.partition; store.set('partition', p.partition); }
+    if (typeof p.cdc === 'boolean') $('cdc').checked = p.cdc;
+    updateStatus();
+    renderPins();
+    await refreshInstalled();
+    const missing = Object.entries(p.libs || {}).filter(([n, v]) => installedNames.get(n) !== v);
+    const core = (await api.cliJson(['core', 'list'])).data?.platforms?.find(x => x.id === 'esp32:esp32')?.installed_version;
+    const coreNote = p.core && core && p.core !== core ? ` El proyecto se hizo con el núcleo ESP32 ${p.core} y tienes ${core}.` : '';
+    if (!missing.length) { if (coreNote) banner(coreNote.trim(), 'Entendido', () => ($('banner').hidden = true)); return; }
+    const list = missing.map(([n, v]) => `${n} ${v}` + (installedNames.has(n) ? ` (tienes ${installedNames.get(n)})` : '')).join(', ');
+    banner(`Este proyecto usa: <b></b>.${coreNote}`, 'Instalar esas versiones', async () => {
+      $('banner').hidden = true;
+      for (const [n, v] of missing) await run(['lib', 'install', `${n}@${v}`]);
+      await refreshInstalled();
+      log('\n✔ Librerías del proyecto listas\n', 'ok-line');
+    });
+    $('banner').querySelector('b').textContent = list; // texto del archivo: nunca como HTML
+  }
+
+  // ---------- Fallos (Guru Meditation) ----------
+  let buf = '', timer = null, crash = null;
+  function watchCrash(text) {
+    buf = (buf + text).slice(-20000);
+    clearTimeout(timer);
+    timer = setTimeout(() => { crash = Crash.detect(buf); $('btnCrash').hidden = !crash; }, 600); // espera a que llegue el backtrace completo
+  }
+  function clearCrash() { buf = ''; crash = null; $('btnCrash').hidden = true; }
+  async function explainCrash() {
+    if (!crash) return;
+    if (!sketch) return alert('Abre el sketch que está corriendo en la placa.');
+    showBottom('out');
+    $('diag').innerHTML = '';
+    const elf = `${await buildPathFor()}/${sketch.name}.ino.elf`;
+    if (!(await api.exists(elf))) return diagBox('💥 ' + crash.title, crash.fix + ' Para ver la línea exacta, compila (Verificar) con la misma placa y opciones que cargaste.');
+    const prop = await buildProps();
+    const r = await api.toolExec(prop('compiler.path') + prop('compiler.prefix') + 'addr2line.exe', ['-pfiaC', '-e', elf, ...crash.addrs]);
+    const names = new Set(allModels().map(e => e.name.toLowerCase()));
+    const frames = Crash.frames(r.out, sketch.dir).map(f => ({ ...f, mine: f.mine || (/\/sketch\//i.test(f.file) && names.has(f.file.split('/').pop().toLowerCase())) }));
+    const body = diagBox('💥 ' + crash.title, crash.fix);
+    const mine = frames.filter(f => f.mine);
+    if (mine.length) {
+      body.append(el('p', null, 'Dónde pasó en tu código (de lo más reciente a lo más antiguo):'));
+      for (const f of mine) {
+        const b = el('button', 'small', `${f.fn} — ${f.file.split('/').pop()}:${f.line}`);
+        b.onclick = () => goTo(f.file, f.line);
+        body.append(b, ' ');
+      }
+    } else body.append(el('p', null, frames.length ? 'El fallo pasó dentro de librerías o del sistema, no en tu código.' : 'No se pudieron traducir las direcciones: ¿el programa cargado es el mismo que compilaste?'));
+    const others = frames.filter(f => !f.mine).slice(0, 6);
+    if (others.length) body.append(el('p', 'hint', 'Otras: ' + others.map(f => `${f.fn} (${f.file.split('/').pop()}:${f.line})`).join(' ← ')));
+    body.append(el('p', 'hint', 'Si cambiaste el código después de cargarlo, las líneas pueden no coincidir.'));
+  }
+
+  // ---------- Subir archivos a LittleFS ----------
+  async function runTool(label, exe, args) {
+    streamId++;
+    streamBuf = '';
+    log(`\n> ${label}\n`, 'ok-line');
+    const code = await api.toolStream(streamId, exe, args);
+    return { code, text: streamBuf };
+  }
+  async function uploadFs() {
+    if (busy || !sketch) return;
+    const port = $('port').value;
+    if (!port || port === '__ip') return alert('Elige el puerto COM de la placa.');
+    if (isNet()) return alert('Subir archivos solo funciona por USB por ahora.');
+    busy = true;
+    $('btnVerify').disabled = $('btnUpload').disabled = $('btnFs').disabled = true;
+    try { await doUploadFs(port); } finally {
+      busy = false;
+      $('btnVerify').disabled = $('btnUpload').disabled = $('btnFs').disabled = false;
+    }
+  }
+  async function doUploadFs(port) {
+    showBottom('out');
+    $('diag').innerHTML = '';
+    const fail = (t, x) => { diagBox('📁 ' + t, x || ''); log(`\n✖ ${t}\n`, 'err-line'); };
+    const bp = await buildPathFor();
+    let csv = await api.readBuild(bp + '/partitions.csv');
+    if (!csv) { // aún no se compiló con esta placa y partición
+      const { code } = await run(['compile', '-b', fqbn(), '--build-path', bp, sketch.dir]);
+      if (code !== 0) return fail('Primero tiene que compilar sin errores.');
+      csv = await api.readBuild(bp + '/partitions.csv');
+    }
+    const part = csv && Flash.fsPartition(csv);
+    if (!part) return fail('Esta partición no tiene espacio para archivos.', 'Elige "Normal", "Min SPIFFS" o "Sin OTA" en Partición y vuelve a intentar.');
+    const size = await api.dataSize(sketch.dir);
+    const kb = n => (n / 1024).toFixed(0) + ' KB';
+    if (size > part.size * 0.9) return fail(`Los archivos ocupan ${kb(size)} y solo caben unos ${kb(part.size * 0.9)}.`, 'Quita archivos de data/ o usa una partición con más espacio.');
+    const prop = await buildProps();
+    const img = bp + '/littlefs.bin';
+    const was = monOn;
+    if (monOn) await stopMonitor();
+    const t0 = Date.now();
+    let { code } = await runTool(`mklittlefs (${kb(size)} en ${kb(part.size)})`, prop('runtime.tools.mklittlefs.path') + '/mklittlefs.exe',
+      ['-c', sketch.dir + '/data', '-p', '256', '-b', '4096', '-s', String(part.size), img]);
+    if (code === 0) {
+      const off = '0x' + part.offset.toString(16);
+      ({ code } = await runTool(`esptool → ${port} en ${off}`, `${prop('runtime.tools.esptool_py.path')}/${prop('tools.esptool_py.cmd')}`,
+        ['--chip', prop('build.mcu'), '--port', port, '--baud', prop('upload.speed'), 'write_flash', '-z', off, img]));
+    }
+    const secs = ((Date.now() - t0) / 1000).toFixed(1);
+    if (code === 0) log(`\n✔ Archivos subidos en ${secs} s\n`, 'ok-line');
+    else fail('No se pudieron subir los archivos.', 'Si dice que no encuentra la placa, mantén BOOT al empezar la carga o cierra otros programas que usen el puerto.');
+    if (code === 0 && was) { showBottom('mon'); await new Promise(r => setTimeout(r, 1500)); await api.monReopen(); }
+  }
+
+  $('btnCrash').onclick = explainCrash;
+  $('btnFs').onclick = uploadFs;
+  return { renderPins, afterCompile, sketchOpened, watchCrash, clearCrash };
+})();
+window.V4 = V4;

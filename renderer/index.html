@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; worker-src 'self' blob:">
+  <title>Esp32Studio</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">Esp32<b>Studio</b></div>
+
+    <div class="group">
+      <button id="btnNew" title="Nuevo sketch">Nuevo</button>
+      <button id="btnOpen" title="Abrir sketch (Ctrl+O)">Abrir</button>
+      <button id="btnSave" title="Guardar (Ctrl+S)">Guardar</button>
+    </div>
+
+    <div class="group">
+      <label>Placa
+        <select id="board"></select>
+      </label>
+      <label>Puerto
+        <select id="port"><option value="">— ninguno —</option></select>
+      </label>
+      <input id="ipInput" placeholder="IP y Enter" aria-label="IP del ESP32" size="13" hidden>
+      <button id="btnPorts" class="icon" title="Buscar puertos USB y WiFi" aria-label="Buscar puertos">⟳</button>
+      <label title="Esquema de particiones de la flash">Partición
+        <select id="partition">
+          <option value="default">Normal (1.2 MB + OTA)</option>
+          <option value="huge_app">Huge APP (3 MB, sin OTA)</option>
+          <option value="min_spiffs">Min SPIFFS (1.9 MB + OTA)</option>
+          <option value="no_ota">Sin OTA (2 MB)</option>
+        </select>
+      </label>
+      <label class="check" id="cdcWrap" title="Activa Serial por el USB nativo del chip (S3, C3, C6). Se marca solo cuando el puerto es USB nativo.">
+        <input type="checkbox" id="cdc"> USB nativo
+      </label>
+    </div>
+
+    <div class="group right">
+      <button id="btnVerify" class="secondary" title="Compilar (Ctrl+R)">✓ Verificar</button>
+      <button id="btnUpload" class="primary" title="Compilar y cargar (Ctrl+U)">→ Cargar</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main class="layout">
+    <aside class="files">
+      <div class="panel-title">
+        <span id="sketchName">Sin sketch</span>
+        <button id="btnNewFile" class="icon small" title="Agregar archivo (.h / .cpp)" aria-label="Agregar archivo">+</button>
+      </div>
+      <ul id="fileList"></ul>
+      <button id="btnFs" class="secondary fs-btn" hidden title="Sube la carpeta data/ del sketch a LittleFS (por USB)">📁 Subir data/ a la placa</button>
+    </aside>
+
+    <section class="editor-wrap">
+      <div id="editor"></div>
+      <div id="empty" class="empty">
+        <h2>Esp32Studio</h2>
+        <p>Abre un sketch o crea uno nuevo para empezar.</p>
+        <div><button id="emptyNew" class="primary">Nuevo sketch</button> <button id="emptyOpen">Abrir sketch</button></div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <nav class="tabs" role="tablist">
+        <button data-tab="rec" class="active">Módulos</button>
+        <button data-tab="search">Buscar</button>
+        <button data-tab="installed">Instaladas</button>
+        <button data-tab="project">Proyecto</button>
+        <button data-tab="tpl">Plantillas</button>
+        <button data-tab="pins">Pines</button>
+      </nav>
+
+      <div class="tab" id="tab-rec">
+        <input id="recFilter" placeholder="Filtra: oled, servo, dht, gps…" aria-label="Filtrar módulos">
+        <div id="recList" class="list"></div>
+      </div>
+
+      <div class="tab" id="tab-search" hidden>
+        <form id="searchForm" class="row">
+          <input id="searchQ" placeholder="Nombre, sensor o archivo .h" aria-label="Buscar librería">
+          <button>Buscar</button>
+        </form>
+        <label class="check"><input type="checkbox" id="onlyEsp" checked> Solo compatibles con ESP32</label>
+        <div id="searchList" class="list"></div>
+      </div>
+
+      <div class="tab" id="tab-installed" hidden>
+        <div class="row">
+          <button id="btnZip">Instalar desde .zip</button>
+          <button id="btnIndex" title="Descargar la lista más nueva de librerías">Actualizar índice</button>
+        </div>
+        <div id="installedList" class="list"></div>
+      </div>
+
+      <div class="tab" id="tab-tpl" hidden>
+        <p class="hint">Crea un sketch nuevo listo para WiFi o Bluetooth. Las claves van en <code>secrets.h</code>, que no se sube a GitHub.</p>
+        <div id="tplList" class="list"></div>
+      </div>
+
+      <div class="tab" id="tab-pins" hidden>
+        <p class="hint">Pines de la placa elegida. <span class="badge err">peligro</span> no lo uses · <span class="badge warn">ojo</span> úsalo sabiendo el detalle.</p>
+        <div id="pinIssues"></div>
+        <div class="list"><table id="pinTable" class="pins"></table></div>
+      </div>
+
+      <div class="tab" id="tab-project" hidden>
+        <p class="hint">Revisa los <code>#include</code> del sketch y te dice cuáles faltan.</p>
+        <button id="btnScan">Revisar includes</button>
+        <div id="projectList" class="list"></div>
+      </div>
+    </aside>
+  </main>
+
+  <section class="bottom">
+    <nav class="tabs" role="tablist">
+      <button data-btab="out" class="active">Salida</button>
+      <button data-btab="mon">Monitor serie <span id="monDot" class="dot"></span></button>
+      <button data-btab="ble">Bluetooth BLE <span id="bleDot" class="dot"></span></button>
+      <span class="spacer"></span>
+      <button id="btnClear" class="icon small" title="Limpiar" aria-label="Limpiar">⌫</button>
+    </nav>
+    <div class="btab" id="btab-out">
+      <div id="diag"></div>
+      <pre id="out" aria-live="polite"></pre>
+    </div>
+    <div class="btab" id="btab-mon" hidden>
+      <div class="row mon-bar">
+        <button id="btnMon">Conectar</button>
+        <select id="baud" aria-label="Baudios">
+          <option>9600</option><option>57600</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option>
+        </select>
+        <input id="monInput" placeholder="Escribe y presiona Enter para enviar" aria-label="Enviar al monitor">
+        <select id="eol" aria-label="Fin de línea">
+          <option value="\n">LF (\n)</option><option value="\r\n">CR+LF</option><option value="">Sin fin</option>
+        </select>
+        <label class="check"><input type="checkbox" id="autoscroll" checked> Auto-scroll</label>
+        <button id="btnCrash" class="primary" hidden title="Traduce el fallo a funciones y líneas de tu código">💥 Explicar fallo</button>
+      </div>
+      <pre id="mon"></pre>
+    </div>
+    <div class="btab" id="btab-ble" hidden>
+      <div class="row mon-bar">
+        <button id="bleScan" class="primary">Buscar dispositivo BLE</button>
+        <button id="bleDisc" disabled>Desconectar</button>
+        <span id="bleStatus" class="hint">Sin conexión</span>
+        <span class="spacer"></span>
+        <input id="bleUuid" placeholder="UUID de servicio extra (opcional)" aria-label="UUID de servicio extra" size="36">
+      </div>
+      <div class="ble-body">
+        <div id="bleChars" class="ble-chars"><p class="hint">Conecta un dispositivo para ver sus servicios. Con la plantilla "BLE UART" el ESP32 aparece como <b>ESP32-Studio</b>.</p></div>
+        <div class="ble-term">
+          <pre id="bleLog"></pre>
+          <div class="row mon-bar">
+            <input id="bleInput" placeholder="Enviar por BLE UART (Enter)" aria-label="Enviar por BLE" disabled>
+            <select id="bleEol" aria-label="Fin de línea BLE"><option value="\n">LF (\n)</option><option value="\r\n">CR+LF</option><option value="">Sin fin</option></select>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <dialog id="bleDialog">
+    <h3>Dispositivos BLE cercanos</h3>
+    <p class="hint">Buscando… El dispositivo debe estar encendido y anunciándose. Elige uno.</p>
+    <ul id="bleDevices"></ul>
+    <div class="row"><span class="spacer"></span><button id="bleCancel">Cancelar</button></div>
+  </dialog>
+
+  <footer class="status">
+    <span id="stBoard"></span>
+    <span id="stCore"></span>
+    <span class="spacer"></span>
+    <span>Esp32Studio v4.0 · hecho por <b>Luchotekk.Company</b></span>
+  </footer>
+
+  <script src="../node_modules/monaco-editor/min/vs/loader.js"></script>
+  <script src="errors.js"></script>
+  <script src="templates.js"></script>
+  <script src="pins.js"></script>
+  <script src="crash.js"></script>
+  <script src="flash.js"></script>
+  <script src="app.js"></script>
+  <script src="ble.js"></script>
+  <script src="v4.js"></script>
+</body>
+</html>

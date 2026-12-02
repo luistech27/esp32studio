@@ -1,0 +1,238 @@
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const net = require('node:net');
+
+// shortcut: usa arduino-cli del PATH, no lo empaqueta; empaquetarlo al hacer el instalador.
+const CLI = 'arduino-cli';
+const ESP32_URL = 'https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json';
+const SKETCH_EXT = ['.ino', '.h', '.hpp', '.cpp', '.c'];
+
+let win;
+const procs = new Map(); // id -> proceso (compilar/cargar/instalar)
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1400, height: 900, minWidth: 900, minHeight: 600,
+    backgroundColor: '#0b1020', title: 'Esp32Studio', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+  });
+  const ses = win.webContents.session;
+  ses.on('select-serial-port', (event, portList, _wc, callback) => {
+    event.preventDefault();
+    callback(portList.find(p => p.portName === serialTarget)?.portId || '');
+  });
+  ses.setPermissionCheckHandler((_wc, perm) => perm === 'serial' || perm === 'bluetooth');
+  ses.setDevicePermissionHandler(d => d.deviceType === 'serial' || d.deviceType === 'bluetooth');
+  // Web Bluetooth: Chromium va mandando la lista mientras escanea; el renderer muestra el selector.
+  win.webContents.on('select-bluetooth-device', (event, devices, callback) => {
+    event.preventDefault();
+    bleCallback = callback;
+    send('ble:devices', devices.map(d => ({ id: d.deviceId, name: d.deviceName })));
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  // Solo enlaces https se abren afuera; nada navega dentro de la ventana.
+  win.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith('https://')) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', e => e.preventDefault());
+
+  const shot = process.argv.find(a => a.startsWith('--shot='));
+  if (shot) win.webContents.on('console-message', (_e, level, msg) => console.log('[web]', msg));
+  // Prueba automática: --shot=salida.png [--eval=script.js] [--wait=ms]
+  const arg = k => process.argv.find(a => a.startsWith(k))?.slice(k.length);
+  if (shot) win.webContents.once('did-finish-load', () => setTimeout(async () => {
+    if (arg('--eval=')) console.log('[eval]', await win.webContents.executeJavaScript(await fs.readFile(arg('--eval='), 'utf8'), true).catch(e => e.message));
+    await fs.writeFile(shot.slice(7), (await win.capturePage()).toPNG());
+    app.quit();
+  }, Number(arg('--wait=') || 6000)));
+}
+
+const send = (ch, data) => win && !win.isDestroyed() && win.webContents.send(ch, data);
+
+// Corre arduino-cli con --json y devuelve el resultado parseado.
+ipcMain.handle('cli:json', (_e, args) => new Promise(resolve => {
+  const p = spawn(CLI, [...args, '--json', '--additional-urls', ESP32_URL], { windowsHide: true });
+  let out = '', err = '';
+  p.stdout.on('data', d => (out += d));
+  p.stderr.on('data', d => (err += d));
+  p.on('error', e => resolve({ ok: false, error: e.code === 'ENOENT' ? 'NO_CLI' : e.message }));
+  p.on('close', code => {
+    let data = null;
+    try { data = JSON.parse(out); } catch { /* salida vacía o texto */ }
+    resolve({ ok: code === 0, data, error: code === 0 ? null : (data && data.error) || err || out });
+  });
+}));
+
+// Corre arduino-cli mostrando la salida en vivo (compilar, cargar, instalar).
+ipcMain.handle('cli:stream', (_e, id, args, opts = {}) => new Promise(resolve => {
+  const env = { ...process.env };
+  if (opts.unsafeInstall) env.ARDUINO_LIBRARY_ENABLE_UNSAFE_INSTALL = 'true'; // solo para instalar .zip, sin tocar la config
+  streamProc(id, spawn(CLI, [...args, '--no-color', '--additional-urls', ESP32_URL], { windowsHide: true, env }), resolve);
+}));
+function streamProc(id, p, resolve) {
+  procs.set(id, p);
+  const fwd = d => send('cli:out', { id, text: d.toString() });
+  p.stdout.on('data', fwd);
+  p.stderr.on('data', fwd);
+  p.on('error', e => { procs.delete(id); resolve(e.code === 'ENOENT' ? -2 : -1); });
+  p.on('close', code => { procs.delete(id); resolve(code); });
+}
+// Carga por WiFi con espota del núcleo ESP32: acepta cualquier IP, no solo las que detecta mDNS
+// (arduino-cli upload -l network falla con "port not found" si la placa no fue detectada).
+ipcMain.handle('ota:stream', (_e, id, platformPath, ip, pass, bin) => new Promise(resolve => {
+  const args = ['-r', '-i', ip, '-f', bin];
+  if (pass) args.push('-a', pass);
+  streamProc(id, spawn(path.join(platformPath, 'tools', 'espota.exe'), args, { windowsHide: true }), resolve);
+}));
+// Herramientas del núcleo ESP32 (addr2line, mklittlefs, esptool): solo ejecutables dentro de Arduino15/packages.
+// shortcut: si arduino-cli usa otra carpeta de datos (directories.data), ampliar esta comprobación.
+const PKG = path.join(process.env.LOCALAPPDATA || '', 'Arduino15', 'packages').toLowerCase();
+const toolOk = exe => path.resolve(exe).toLowerCase().startsWith(PKG + path.sep);
+ipcMain.handle('tool:stream', (_e, id, exe, args) => new Promise(resolve => {
+  if (!toolOk(exe)) return resolve(-1);
+  streamProc(id, spawn(exe, args, { windowsHide: true }), resolve);
+}));
+ipcMain.handle('tool:exec', (_e, exe, args) => new Promise(resolve => {
+  if (!toolOk(exe)) return resolve({ code: -1, out: 'Herramienta fuera del núcleo ESP32: ' + exe });
+  const p = spawn(exe, args, { windowsHide: true });
+  let out = '';
+  p.stdout.on('data', d => (out += d));
+  p.stderr.on('data', d => (out += d));
+  p.on('error', e => resolve({ code: -1, out: e.message }));
+  p.on('close', code => resolve({ code, out }));
+}));
+ipcMain.handle('cli:kill', (_e, id) => procs.get(id)?.kill());
+
+// Monitor serie con Web Serial de Chromium: el renderer pide un puerto y aquí elegimos el COM indicado.
+// (arduino-cli monitor no entrega datos cuando su entrada/salida van por tubería.)
+let serialTarget = '';
+let bleCallback = null;
+ipcMain.handle('ble:choose', (_e, id) => { bleCallback?.(id || ''); bleCallback = null; });
+
+// Nombres de Windows para cada COM: así se marcan los Bluetooth (BTHENUM) y los que no son placas.
+ipcMain.handle('ports:names', () => new Promise(resolve => {
+  const ps = "Get-CimInstance Win32_PnPEntity -Filter \"PNPClass='Ports'\" | Select-Object Name,DeviceID | ConvertTo-Json -Compress";
+  const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
+  let out = '';
+  p.stdout.on('data', d => (out += d));
+  p.on('error', () => resolve({}));
+  p.on('close', () => {
+    const map = {};
+    try {
+      for (const d of [].concat(JSON.parse(out) || [])) {
+        const com = d.Name?.match(/\((COM\d+)\)/)?.[1];
+        if (!com) continue;
+        // En Bluetooth, el puerto "entrante" lleva la MAC en ceros; el que sirve es el saliente.
+        const bt = /^BTHENUM/i.test(d.DeviceID);
+        map[com] = { name: d.Name.replace(/\s*\(COM\d+\)/, ''), bt, btIncoming: bt && /_000000000000_/.test(d.DeviceID) };
+      }
+    } catch { /* sin datos */ }
+    resolve(map);
+  });
+}));
+ipcMain.handle('mon:target', (_e, port) => { serialTarget = port; });
+// Reabrir el monitor tras cargar: Chromium pide un gesto del usuario para requestPort().
+ipcMain.handle('mon:reopen', () => win.webContents.executeJavaScript('startMonitor()', true));
+
+// Archivos del sketch.
+async function readSketch(dir) {
+  const names = (await fs.readdir(dir)).filter(n => SKETCH_EXT.includes(path.extname(n).toLowerCase()));
+  const main = path.basename(dir) + '.ino';
+  names.sort((a, b) => (a === main ? -1 : b === main ? 1 : a.localeCompare(b)));
+  const files = await Promise.all(names.map(async n => ({ name: n, path: path.join(dir, n), content: await fs.readFile(path.join(dir, n), 'utf8') })));
+  const hasData = await fs.stat(path.join(dir, 'data')).then(s => s.isDirectory(), () => false);
+  let project = null;
+  try { project = JSON.parse(await fs.readFile(path.join(dir, 'esp32studio.json'), 'utf8')); } catch { /* sin archivo o roto */ }
+  return { dir, name: path.basename(dir), files, hasData, project };
+}
+
+ipcMain.handle('fs:open', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Abrir sketch', filters: [{ name: 'Sketch', extensions: ['ino'] }], properties: ['openFile'] });
+  return r.canceled ? null : readSketch(path.dirname(r.filePaths[0]));
+});
+ipcMain.handle('fs:reopen', (_e, dir) => readSketch(dir).catch(e => { console.error('reopen', dir, e.message); return null; }));
+ipcMain.handle('fs:new', async () => {
+  const r = await dialog.showSaveDialog(win, { title: 'Nombre del nuevo sketch', buttonLabel: 'Crear' });
+  if (r.canceled) return null;
+  const dir = r.filePath.replace(/\.ino$/i, '');
+  const name = path.basename(dir);
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(name)) return { error: 'El nombre solo puede tener letras, números, _ . - y sin espacios.' };
+  await fs.mkdir(dir, { recursive: true });
+  const file = path.join(dir, name + '.ino');
+  await fs.writeFile(file, 'void setup() {\n  Serial.begin(115200);\n}\n\nvoid loop() {\n  Serial.println("Hola desde Esp32Studio");\n  delay(1000);\n}\n', { flag: 'wx' }).catch(() => {});
+  return readSketch(dir);
+});
+ipcMain.handle('fs:write', (_e, file, content) => fs.writeFile(file, content, 'utf8'));
+// Lee archivos de la carpeta de compilación (partitions.csv) y comprueba si existe el .elf.
+const inBuild = f => path.resolve(f).startsWith(path.join(app.getPath('userData'), 'build') + path.sep);
+ipcMain.handle('fs:readBuild', (_e, file) => (inBuild(file) ? fs.readFile(file, 'utf8').catch(() => null) : null));
+ipcMain.handle('fs:exists', (_e, file) => fs.stat(file).then(() => true, () => false));
+// Tamaño total de la carpeta data/ del sketch.
+ipcMain.handle('fs:dataSize', async (_e, dir) => {
+  let total = 0;
+  const walk = async d => { for (const e of await fs.readdir(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) await walk(p); else total += (await fs.stat(p)).size; } };
+  await walk(path.join(dir, 'data'));
+  return total;
+});
+// esp32studio.json: placa, opciones y librerías del proyecto. Solo escribe si cambió.
+ipcMain.handle('fs:writeProject', async (_e, dir, data) => {
+  const file = path.join(dir, 'esp32studio.json');
+  const txt = JSON.stringify(data, null, 2) + '\n';
+  if ((await fs.readFile(file, 'utf8').catch(() => '')) !== txt) await fs.writeFile(file, txt, 'utf8');
+});
+ipcMain.handle('fs:newFile', async (_e, dir) => {
+  const r = await dialog.showSaveDialog(win, { title: 'Nuevo archivo (ej: config.h, sensores.cpp)', defaultPath: path.join(dir, 'config.h'),
+    filters: [{ name: 'C/C++', extensions: ['h', 'hpp', 'cpp', 'c', 'ino'] }] });
+  if (r.canceled) return null;
+  const file = r.filePath;
+  if (path.dirname(file) !== dir || !SKETCH_EXT.includes(path.extname(file).toLowerCase())) return { error: 'Guárdalo dentro de la carpeta del sketch, con extensión .h, .cpp, .c o .ino' };
+  await fs.writeFile(file, '', { flag: 'wx' }).catch(() => {});
+  return { name: path.basename(file), path: file, content: await fs.readFile(file, 'utf8') };
+});
+// Crea un sketch nuevo con los archivos de una plantilla.
+ipcMain.handle('fs:fromTemplate', async (_e, files) => {
+  const r = await dialog.showSaveDialog(win, { title: 'Nombre del nuevo sketch', buttonLabel: 'Crear' });
+  if (r.canceled) return null;
+  const dir = r.filePath.replace(/\.ino$/i, '');
+  const name = path.basename(dir);
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(name)) return { error: 'El nombre solo puede tener letras, números, _ . - y sin espacios.' };
+  await fs.mkdir(dir, { recursive: true });
+  const write = (f, c) => fs.writeFile(path.join(dir, f), c, { flag: 'wx' }).catch(() => {}); // nunca pisa archivos existentes
+  for (const [f, c] of Object.entries(files)) {
+    if (f.includes('/')) await fs.mkdir(path.join(dir, path.dirname(f)), { recursive: true }); // ej: data/index.html
+    await write(f === 'main.ino' ? name + '.ino' : f, c);
+  }
+  if (files['secrets.h']) await write('.gitignore', 'secrets.h\n');
+  return readSketch(dir);
+});
+// Lee OTA_PASS de secrets.h para no pedir la clave cada vez.
+ipcMain.handle('fs:otaPass', async (_e, dir) => {
+  const txt = await fs.readFile(path.join(dir, 'secrets.h'), 'utf8').catch(() => '');
+  return txt.match(/#define\s+OTA_PASS\s+"([^"]*)"/)?.[1] ?? '';
+});
+
+// Monitor por WiFi: TCP al puerto 23 del ESP32 (NetSerial de la plantilla OTA).
+let tcp = null;
+ipcMain.handle('tcp:open', (_e, host) => new Promise(resolve => {
+  tcp?.destroy();
+  const sock = net.connect({ host, port: 23, timeout: 4000 });
+  tcp = sock;
+  sock.once('connect', () => { sock.setTimeout(0); resolve(true); });
+  sock.on('data', d => send('tcp:data', d.toString()));
+  sock.once('timeout', () => sock.destroy(new Error('timeout')));
+  sock.once('error', () => resolve(false));
+  sock.once('close', () => { if (tcp === sock) { tcp = null; send('tcp:closed'); } });
+}));
+ipcMain.handle('tcp:send', (_e, text) => tcp?.write(text));
+ipcMain.handle('tcp:close', () => { const s = tcp; tcp = null; s?.destroy(); });
+
+ipcMain.handle('dlg:zip', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Librería (.zip)', filters: [{ name: 'ZIP', extensions: ['zip'] }], properties: ['openFile'] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle('app:buildDir', () => path.join(app.getPath('userData'), 'build'));
+ipcMain.handle('data:recommended', () => require('./renderer/recommended.json'));
+ipcMain.handle('open:url', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
+
+app.whenReady().then(createWindow);
+app.on('window-all-closed', () => { procs.forEach(p => p.kill()); app.quit(); });
