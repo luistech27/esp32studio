@@ -4,6 +4,20 @@ Editor y cargador de programas para placas **ESP32** en Windows, hecho para no p
 
 Hecho por **Luchotekk.Company**.
 
+## Instalar
+
+1. Descarga `Esp32Studio-Setup-x.y.z.exe` desde [Releases](https://github.com/luistech27/esp32studio/releases/latest).
+2. Ábrelo. Windows puede decir **"Windows protegió su PC"** porque el instalador no tiene firma digital (cuesta dinero al año): haz clic en **Más información** → **Ejecutar de todas formas**.
+3. Abre Esp32Studio. La primera vez te pide instalar el soporte de placas ESP32 (unos 500 MB, solo una vez).
+
+No necesitas Arduino IDE ni arduino-cli: el instalador ya lo trae.
+
+## Novedades v5
+
+- **Instalador .exe** con arduino-cli incluido.
+- **Aviso de versión nueva:** al abrir, si hay una versión más nueva en GitHub, aparece un aviso con el botón *Descargar*. No instala nada sola.
+- **Actualizar librerías:** en *Instaladas*, las que tienen versión nueva muestran el botón *Actualizar a x.y.z*.
+
 ## Novedades v4
 
 - **Mapa de pines** (pestaña Pines): qué hace cada GPIO de tu placa y cuáles evitar (flash, arranque, USB, solo entrada, ADC2 con WiFi). Al verificar, avisa si tu sketch usa un pin riesgoso y te lleva a la línea.
@@ -47,7 +61,7 @@ Si dice "El ESP32 no respondió", permite `espota` en el Firewall de Windows (re
 - **"Este proyecto":** revisa los `#include` y te dice cuáles faltan y qué instalar.
 - **Errores explicados en español:** botón BOOT, puerto ocupado, programa muy grande, funciones viejas del núcleo 2.x (`ledcSetup`, timers), placa equivocada, brownout.
 
-## Requisitos
+## Desarrollo (desde el código)
 
 - Windows 10/11
 - [Node.js](https://nodejs.org) 20 o más nuevo
@@ -64,6 +78,12 @@ npm start
 
 O doble clic en `iniciar.bat`.
 
+Para generar el instalador (copia tu arduino-cli a `vendor/` y crea `dist/Esp32Studio-Setup-x.y.z.exe`):
+
+```powershell
+npm run dist
+```
+
 ## Pruebas
 
 ```powershell
@@ -79,5 +99,5 @@ npm run check-libs  # verifica que las librerías recomendadas existan y declare
 
 ## Licencia
 
-MIT. Usa [arduino-cli](https://github.com/arduino/arduino-cli) (GPL-3.0) como programa externo y [Monaco Editor](https://github.com/microsoft/monaco-editor) (MIT).
+MIT. Usa [arduino-cli](https://github.com/arduino/arduino-cli) (GPL-3.0) como programa externo (el instalador lo incluye sin modificar; ver `THIRD_PARTY_NOTICES.txt`) y [Monaco Editor](https://github.com/microsoft/monaco-editor) (MIT).
 Esp32Studio no está afiliado a Arduino ni a Espressif.

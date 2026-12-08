@@ -1,6 +1,6 @@
 {
   "name": "esp32studio",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "description": "Editor y cargador para placas ESP32 sobre arduino-cli, con buscador de librerias compatibles.",
   "main": "main.js",
   "author": "Luchotekk.Company",
@@ -8,12 +8,31 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/*.test.js",
-    "check-libs": "node test/check-recommended.js"
+    "check-libs": "node test/check-recommended.js",
+    "dist": "node scripts/copy-cli.js && electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.luchotekk.esp32studio",
+    "productName": "Esp32Studio",
+    "copyright": "hecho por Luchotekk.Company",
+    "files": [
+      "main.js", "preload.js", "renderer/**", "LICENSE", "THIRD_PARTY_NOTICES.txt",
+      "!node_modules/monaco-editor/{esm,dev,min-maps}/**"
+    ],
+    "extraResources": [{ "from": "vendor/arduino-cli.exe", "to": "arduino-cli.exe" }, "THIRD_PARTY_NOTICES.txt"],
+    "win": { "icon": "build/icon.png", "target": "nsis" },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Esp32Studio-Setup-${version}.${ext}"
+    }
   },
   "dependencies": {
     "monaco-editor": "^0.52.2"
   },
   "devDependencies": {
-    "electron": "^38.0.0"
+    "electron": "^38.0.0",
+    "electron-builder": "^26.18.0"
   }
 }

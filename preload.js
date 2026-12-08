@@ -34,5 +34,6 @@ contextBridge.exposeInMainWorld('api', {
   pickZip: () => ipcRenderer.invoke('dlg:zip'),
   buildDir: () => ipcRenderer.invoke('app:buildDir'),
   recommended: () => ipcRenderer.invoke('data:recommended'),
-  openUrl: url => ipcRenderer.invoke('open:url', url),
+  latestRelease: () => ipcRenderer.invoke('app:latest'),
+  openUrl: url =>ipcRenderer.invoke('open:url', url),
 });

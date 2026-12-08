@@ -161,7 +161,10 @@ async function checkCore() {
 // ---------- Editor y archivos ----------
 function loadMonaco() {
   return new Promise(resolve => {
-    require.config({ paths: { vs: '../node_modules/monaco-editor/min/vs' } });
+    const vs = new URL('../node_modules/monaco-editor/min/vs', location.href).href;
+    // Ruta absoluta para los workers: con la relativa Monaco los busca en file:///node_modules y corre todo en el hilo principal.
+    window.MonacoEnvironment = { getWorkerUrl: () => vs + '/base/worker/workerMain.js' };
+    require.config({ paths: { vs } });
     require(['vs/editor/editor.main'], () => {
       monaco.editor.defineTheme('esp', {
         base: 'vs-dark', inherit: true, rules: [],
@@ -479,8 +482,11 @@ async function search(q) {
 async function renderInstalled() {
   const list = $('installedList');
   list.innerHTML = '';
-  const libs = (await refreshInstalled()).filter(x => x.library.location === 'user');
+  const [all, upd] = await Promise.all([refreshInstalled(), api.cliJson(['lib', 'list', '--updatable'])]);
+  const newer = new Map((upd.data?.installed_libraries || []).map(x => [x.library.name, x.release?.version]));
+  const libs = all.filter(x => x.library.location === 'user');
   if (!libs.length) list.append(el('p', 'hint', 'No tienes librerías instaladas.'));
+  if (newer.size) list.append(el('p', 'hint', `${newer.size} con versión nueva disponible.`));
   for (const x of libs) {
     const L = x.library;
     const c = el('div', 'card');
@@ -490,7 +496,17 @@ async function renderInstalled() {
     c.append(h);
     if (L.sentence) c.append(el('p', null, L.sentence));
     const line = el('div', 'libline');
-    line.append(el('span'));
+    const nv = newer.get(L.name);
+    if (nv) {
+      const up = el('button', 'primary', `Actualizar a ${nv}`);
+      up.onclick = async () => {
+        up.disabled = true;
+        up.textContent = 'Actualizando…';
+        await run(['lib', 'install', `${L.name}@${nv}`]);
+        renderInstalled();
+      };
+      line.append(up);
+    } else line.append(el('span'));
     const del = el('button', null, 'Desinstalar');
     del.onclick = async () => {
       if (!confirm(`¿Desinstalar ${L.name}?`)) return;
@@ -658,7 +674,19 @@ async function init() {
   await refreshInstalled();
   renderRec();
   renderTemplates();
-  checkCore();
+  checkCore().then(checkUpdate);
   refreshPorts();
+}
+
+// Avisa si hay una versión más nueva en GitHub; solo si no hay otro aviso más importante.
+async function checkUpdate() {
+  const r = await api.latestRelease();
+  if (!r.latest || !$('banner').hidden || !isNewer(r.latest, r.current)) return;
+  banner(`Hay una versión nueva de Esp32Studio: <b>${r.latest.replace(/[^\w.-]/g, '')}</b> (tienes ${r.current}).`, 'Descargar', () => api.openUrl(r.url));
+}
+function isNewer(a, b) {
+  const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  return false;
 }
 init();

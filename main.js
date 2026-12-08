@@ -4,8 +4,10 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const net = require('node:net');
 
-// shortcut: usa arduino-cli del PATH, no lo empaqueta; empaquetarlo al hacer el instalador.
-const CLI = 'arduino-cli';
+// El instalador trae su propio arduino-cli en resources/; con `npm start` se usa el del PATH.
+const BUNDLED_CLI = path.join(process.resourcesPath || '', 'arduino-cli.exe');
+const CLI = app.isPackaged && require('node:fs').existsSync(BUNDLED_CLI) ? BUNDLED_CLI : 'arduino-cli';
+const REPO = 'luistech27/esp32studio';
 const ESP32_URL = 'https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json';
 const SKETCH_EXT = ['.ino', '.h', '.hpp', '.cpp', '.c'];
 
@@ -232,7 +234,16 @@ ipcMain.handle('dlg:zip', async () => {
 });
 ipcMain.handle('app:buildDir', () => path.join(app.getPath('userData'), 'build'));
 ipcMain.handle('data:recommended', () => require('./renderer/recommended.json'));
-ipcMain.handle('open:url', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
+// Última versión publicada en GitHub (solo lectura; la app no descarga nada sola).
+ipcMain.handle('app:latest', async () => {
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { 'User-Agent': 'Esp32Studio' }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return { current: app.getVersion() };
+    const j = await r.json();
+    return { current: app.getVersion(), latest: String(j.tag_name || '').replace(/^v/, ''), url: j.html_url };
+  } catch { return { current: app.getVersion() }; }
+});
+ipcMain.handle('open:url',(_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
 
 app.whenReady().then(createWindow);
 app.on('window-all-closed', () => { procs.forEach(p => p.kill()); app.quit(); });

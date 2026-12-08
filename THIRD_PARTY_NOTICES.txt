@@ -1,0 +1,12 @@
+Esp32Studio se distribuye bajo la licencia MIT (ver LICENSE).
+
+El instalador incluye, sin modificar, este programa de terceros:
+
+arduino-cli
+  Copyright (c) Arduino SA
+  Licencia: GNU General Public License v3.0
+  Texto de la licencia: https://www.gnu.org/licenses/gpl-3.0.txt
+  Código fuente: https://github.com/arduino/arduino-cli
+  Se instala en: <carpeta de Esp32Studio>\resources\arduino-cli.exe
+
+Esp32Studio solo ejecuta arduino-cli como un programa aparte; no lo enlaza ni lo modifica.
