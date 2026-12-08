@@ -104,6 +104,16 @@ function updateStatus() {
   const b = board();
   $('cdcWrap').hidden = !b.nativeUsb;
   $('stBoard').textContent = `${b.name} · ${$('port').value || 'sin puerto'} · ${fqbn()}`;
+  // Sin puerto: el selector se marca y Cargar se apaga y dice qué falta.
+  const none = !$('port').value || $('port').value === '__ip';
+  $('port').classList.toggle('need', none);
+  $('btnUpload').classList.toggle('dim', none);
+  $('btnUpload').textContent = none ? 'Elige un puerto' : '→ Cargar';
+}
+function setCount(name, n) {
+  const c = $('cnt-' + name);
+  c.textContent = n;
+  c.hidden = !n;
 }
 async function refreshPorts() {
   const [r, names] = await Promise.all([api.cliJson(['board', 'list', '--discovery-timeout', '3s']), api.portNames()]); // la red (mDNS) tarda más que USB
@@ -170,7 +180,7 @@ function loadMonaco() {
         base: 'vs-dark', inherit: true, rules: [],
         colors: { 'editor.background': '#0b1020', 'editor.lineHighlightBackground': '#16203d', 'editorLineNumber.foreground': '#4a5784' },
       });
-      editor = monaco.editor.create($('editor'), { theme: 'esp', fontSize: 14, minimap: { enabled: false }, automaticLayout: true, tabSize: 2, scrollBeyondLastLine: false });
+      editor = monaco.editor.create($('editor'), { theme: 'esp', fontSize: 14, minimap: { enabled: false }, glyphMargin: true, automaticLayout: true, tabSize: 2, scrollBeyondLastLine: false });
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, saveAll);
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyR, () => compile(false));
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyU, () => compile(true));
@@ -261,7 +271,7 @@ async function compile(upload) {
   if (busy) return;
   if (!sketch) return alert('Primero abre o crea un sketch.');
   const port = $('port').value;
-  if (upload && (!port || port === '__ip')) return alert('Elige el puerto de la placa (COM o WiFi).');
+  if (upload && (!port || port === '__ip')) { $('port').focus(); return log('Elige el puerto de la placa (COM o WiFi) en "Puerto" y vuelve a cargar.\n', 'err-line'); }
   const ota = upload && isNet();
   busy = true;
   $('btnVerify').disabled = $('btnUpload').disabled = true;
@@ -414,6 +424,7 @@ function installBtn(name) {
     b.textContent = code === 0 ? `Instalada ${installedNames.get(name) || ''}` : 'Reintentar';
     b.disabled = code === 0;
     b.className = code === 0 ? '' : 'primary';
+    if (code === 0 && sketch) scanIncludes();
   };
   return b;
 }
@@ -540,6 +551,7 @@ async function scanIncludes() {
   const provides = new Map();
   for (const x of r.data?.installed_libraries || []) for (const h of x.library.provides_includes || []) provides.set(h, x.library);
   if (!includes.size) list.append(el('p', 'hint', 'El sketch no tiene #include.'));
+  setCount('project', [...includes].filter(h => !local.has(h) && !provides.has(h) && !SYSTEM_HEADERS.test(h)).length);
   for (const h of includes) {
     const c = el('div', 'card');
     const t = el('h4', null, h);
@@ -669,11 +681,11 @@ async function init() {
   updateStatus();
   recommended = await api.recommended();
   await loadMonaco();
-  const last = store.get('sketch');
-  if (last) setSketch(await api.reopenSketch(last));
   await refreshInstalled();
   renderRec();
   renderTemplates();
+  const last = store.get('sketch'); // después de las listas: abrir el sketch lanza más consultas a arduino-cli
+  if (last) setSketch(await api.reopenSketch(last));
   checkCore().then(checkUpdate);
   refreshPorts();
 }

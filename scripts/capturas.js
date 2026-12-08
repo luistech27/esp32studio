@@ -37,9 +37,10 @@ fs.mkdirSync(out, { recursive: true });
 const prep = `const wait = ms => new Promise(r => setTimeout(r, ms));
   $('board').value = 'esp32'; $('board').onchange();
   setSketch(await api.reopenSketch(${JSON.stringify(sketch.replace(/\\/g, '/'))}));
+  for (let i = 0; i < 40 && !$('tplList').children.length; i++) await wait(500); // las listas cargan tras consultar arduino-cli
   await wait(800);`;
 const shots = {
-  '1-editor-y-avisos': `showSide('rec'); window.V4.afterCompile(true); log('✔ Compilado en 41.2 s\\n', 'ok-line');`,
+  '1-editor-y-avisos': `showSide('rec'); for (let i = 0; i < 40 && ($('cnt-project').hidden || !$('recList').children.length); i++) await wait(500); window.V4.afterCompile(true); log('✔ Compilado en 41.2 s\\n', 'ok-line');`,
   '2-plantillas': `showSide('tpl');`,
   '3-mapa-de-pines': `showSide('pins');`,
   '4-buscar-librerias': `showSide('search'); $('searchQ').value = 'dht'; await search('dht');`,

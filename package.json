@@ -1,6 +1,6 @@
 {
   "name": "esp32studio",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "description": "Editor y cargador para placas ESP32 sobre arduino-cli, con buscador de librerias compatibles.",
   "main": "main.js",
   "author": "Luchotekk.Company",

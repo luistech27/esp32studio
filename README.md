@@ -25,6 +25,13 @@ Hecho por **Luchotekk.Company**.
 
 No necesitas Arduino IDE ni arduino-cli: el instalador ya lo trae.
 
+## Novedades v5.1
+
+- **Lo importante se ve primero:** sin puerto elegido, el selector se marca en ámbar y Cargar dice *Elige un puerto*.
+- **Avisos en el editor:** los pines riesgosos se marcan en su línea (triángulo y subrayado) mientras escribes.
+- **Contadores** en las pestañas *Proyecto* (librerías que faltan) y *Pines* (avisos).
+- Solo Cargar va relleno; los consejos llevan ⓘ y el ámbar queda para avisos; textos grises con más contraste.
+
 ## Novedades v5
 
 - **Instalador .exe** con arduino-cli incluido.

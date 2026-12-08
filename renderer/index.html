@@ -67,12 +67,14 @@
 
     <aside class="side">
       <nav class="tabs" role="tablist">
+        <span class="tabgroup" title="Librerías" aria-hidden="true">📚</span>
         <button data-tab="rec" class="active">Módulos</button>
         <button data-tab="search">Buscar</button>
         <button data-tab="installed">Instaladas</button>
-        <button data-tab="project">Proyecto</button>
+        <span class="tabsep" aria-hidden="true"></span>
+        <button data-tab="project">Proyecto<span class="count err" id="cnt-project" hidden></span></button>
         <button data-tab="tpl">Plantillas</button>
-        <button data-tab="pins">Pines</button>
+        <button data-tab="pins">Pines<span class="count" id="cnt-pins" hidden></span></button>
       </nav>
 
       <div class="tab" id="tab-rec">
@@ -175,7 +177,7 @@
     <span id="stBoard"></span>
     <span id="stCore"></span>
     <span class="spacer"></span>
-    <span>Esp32Studio v5.0 · hecho por <b>Luchotekk.Company</b></span>
+    <span>Esp32Studio v5.1 · hecho por <b>Luchotekk.Company</b></span>
   </footer>
 
   <script src="../node_modules/monaco-editor/min/vs/loader.js"></script>

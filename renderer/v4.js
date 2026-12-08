@@ -1,5 +1,6 @@
 /* global api, $, el, store, Pins, Crash, Flash, BOARDS, board, fqbn, sketch, models, editor, openFile, log, showBottom,
-   updateStatus, refreshInstalled, installedNames, run, banner, busy, monOn, stopMonitor, isNet, buildPathFor, buildProps, streamId, streamBuf */
+   updateStatus, refreshInstalled, installedNames, run, banner, busy, monOn, stopMonitor, isNet, buildPathFor, buildProps, streamId, streamBuf,
+   monaco, setCount, scanIncludes */
 // v4: mapa de pines, decodificador de fallos, subir archivos LittleFS y esp32studio.json. Va después de app.js.
 const V4 = (() => {
   const allModels = () => [...models.values()];
@@ -37,7 +38,31 @@ const V4 = (() => {
     row.append(b, el('span', null, ' ' + f.msg));
     return row;
   }
+  // Marca en el editor (triángulo en el margen + subrayado) cada pin riesgoso, y el contador de la pestaña Pines.
+  let markTimer, listening = false;
+  const glyphs = new Map(); // path -> ids de decoraciones
+  function markEditor() {
+    if (!listening && editor) { editor.onDidChangeModelContent(markEditor); listening = true; }
+    clearTimeout(markTimer);
+    markTimer = setTimeout(() => {
+      const issues = pinIssues();
+      setCount('pins', issues.length);
+      for (const e of codeFiles()) {
+        const mine = issues.filter(f => f.path === e.path && f.line <= e.model.getLineCount());
+        monaco.editor.setModelMarkers(e.model, 'pins', mine.map(f => ({
+          startLineNumber: f.line, endLineNumber: f.line,
+          startColumn: e.model.getLineFirstNonWhitespaceColumn(f.line) || 1, endColumn: e.model.getLineMaxColumn(f.line),
+          message: f.msg, source: 'Pines', severity: f.level === 'danger' ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning,
+        })));
+        glyphs.set(e.path, e.model.deltaDecorations(glyphs.get(e.path) || [], mine.map(f => ({
+          range: new monaco.Range(f.line, 1, f.line, 1),
+          options: { glyphMarginClassName: f.level === 'danger' ? 'glyph-danger' : 'glyph-warn', glyphMarginHoverMessage: { value: f.msg } },
+        }))));
+      }
+    }, 300);
+  }
   function renderPins() {
+    markEditor();
     if ($('tab-pins').hidden) return;
     const box = $('pinIssues');
     box.innerHTML = '';
@@ -84,6 +109,7 @@ const V4 = (() => {
     $('btnFs').hidden = !s.hasData;
     clearCrash();
     renderPins();
+    scanIncludes(); // llena el contador de librerías que faltan en "Proyecto"
     const p = s.project;
     if (!p) return;
     if (BOARDS.some(b => b.id === p.board)) { $('board').value = p.board; store.set('board', p.board); }

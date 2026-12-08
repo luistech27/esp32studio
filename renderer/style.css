@@ -1,6 +1,6 @@
 :root {
   --bg: #0b1020; --panel: #111830; --panel2: #16203d; --line: #233056;
-  --text: #dbe4ff; --muted: #8a97bd; --cyan: #22d3ee; --indigo: #6366f1;
+  --text: #dbe4ff; --muted: #a3afd3; /* 7.4:1 sobre --panel2 (antes #8a97bd, 5.5:1) */ --cyan: #22d3ee; --indigo: #6366f1;
   --ok: #34d399; --warn: #fbbf24; --err: #f87171;
   --grad: linear-gradient(90deg, var(--cyan), var(--indigo));
   font: 13px/1.4 "Segoe UI", system-ui, sans-serif;
@@ -15,7 +15,12 @@ button { cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--cyan); }
 button:disabled { opacity: .5; cursor: default; }
 button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
-button.primary { background: var(--grad); border: 0; color: #fff; font-weight: 600; }
+/* Relleno solo para la acción principal (Cargar, y Nuevo sketch en la pantalla vacía); el resto de acciones van con borde. */
+button.primary { background: transparent; border-color: var(--cyan); color: var(--cyan); font-weight: 600; }
+button.primary:hover:not(:disabled) { background: #22d3ee1a; }
+#btnUpload, #emptyNew { background: var(--grad); border: 0; color: #fff; font-weight: 600; }
+#btnUpload.dim { background: var(--panel2); border: 1px dashed var(--muted); color: var(--muted); font-weight: 400; }
+select.need { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); color: var(--warn); }
 button.secondary { border-color: var(--cyan); }
 button.icon { padding: 5px 9px; }
 button.small { padding: 1px 7px; }
@@ -32,7 +37,7 @@ label.check { gap: 4px; }
 
 .banner { padding: 8px 14px; background: #3b2a06; border-bottom: 1px solid var(--warn); display: flex; gap: 12px; align-items: center; }
 
-.layout { display: grid; grid-template-columns: 190px 1fr 380px; min-height: 0; }
+.layout { display: grid; grid-template-columns: 190px 1fr 410px; min-height: 0; }
 .files, .side { background: var(--panel); min-height: 0; display: flex; flex-direction: column; }
 .files { border-right: 1px solid var(--line); }
 .side { border-left: 1px solid var(--line); }
@@ -61,7 +66,8 @@ label.check { gap: 4px; }
 .card { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; }
 .card h4 { margin: 0 0 3px; font-size: 13px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .card p { margin: 3px 0; color: var(--muted); }
-.card .note { color: var(--warn); }
+.card .note { color: #a5b4fc; } /* consejo: el ámbar queda solo para avisos */
+.card .note::before { content: "ⓘ "; }
 .card .libline { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 5px; }
 .badge { font-size: 11px; padding: 1px 6px; border-radius: 10px; font-weight: 600; }
 .badge.ok { background: #0f3b2e; color: var(--ok); }
@@ -106,7 +112,15 @@ button.bad { border-color: #f87171; color: #fca5a5; }
 button.warnb { border-color: #fbbf24; color: #fde68a; }
 .diag p { margin: 6px 0 2px; }
 
-.side .tabs button { padding: 8px 7px; }
+.side .tabs button { padding: 8px 4px; white-space: nowrap; }
+.side .tabs .tabgroup { font-size: 12px; opacity: .8; padding-left: 2px; }
+.side .tabs .tabsep { width: 1px; height: 18px; background: var(--line); margin: 0 3px; }
+.count { display: inline-block; min-width: 15px; padding: 0 3px; margin-left: 3px; border-radius: 8px; background: var(--warn); color: #1a1300; font-size: 10px; font-weight: 700; text-align: center; line-height: 15px; }
+.count.err { background: var(--err); color: #2a0000; }
+.dot.on { box-shadow: 0 0 6px var(--ok); }
+/* Marcas de pines en el editor (margen y subrayado vienen de Monaco). */
+.glyph-warn::before, .glyph-danger::before { content: "▲"; font-size: 11px; display: block; text-align: center; color: var(--warn); }
+.glyph-danger::before { color: var(--err); }
 .fs-btn { margin: 8px; }
 
 #port { max-width: 210px; }
