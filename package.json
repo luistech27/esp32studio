@@ -9,6 +9,7 @@
     "start": "electron .",
     "test": "node --test test/*.test.js",
     "check-libs": "node test/check-recommended.js",
+    "capturas": "node scripts/capturas.js",
     "dist": "node scripts/copy-cli.js && electron-builder --win nsis"
   },
   "build": {

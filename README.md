@@ -4,6 +4,19 @@ Editor y cargador de programas para placas **ESP32** en Windows, hecho para no p
 
 Hecho por **Luchotekk.Company**.
 
+![Editor con aviso de pines](docs/capturas/1-editor-y-avisos.png)
+
+<details><summary>Más capturas</summary>
+
+| | |
+|---|---|
+| ![Plantillas](docs/capturas/2-plantillas.png) Plantillas | ![Mapa de pines](docs/capturas/3-mapa-de-pines.png) Mapa de pines |
+| ![Buscar librerías](docs/capturas/4-buscar-librerias.png) Buscar librerías | ![Librerías instaladas](docs/capturas/5-librerias-instaladas.png) Librerías instaladas |
+| ![Proyecto](docs/capturas/6-proyecto.png) Revisar includes | ![Monitor serie](docs/capturas/7-monitor-serie.png) Monitor serie |
+| ![Bluetooth BLE](docs/capturas/8-bluetooth-ble.png) Terminal Bluetooth BLE | |
+
+</details>
+
 ## Instalar
 
 1. Descarga `Esp32Studio-Setup-x.y.z.exe` desde [Releases](https://github.com/luistech27/esp32studio/releases/latest).
@@ -83,6 +96,8 @@ Para generar el instalador (copia tu arduino-cli a `vendor/` y crea `dist/Esp32S
 ```powershell
 npm run dist
 ```
+
+Para rehacer las capturas de `docs/capturas/` después de cambiar pantallas: `npm run capturas`.
 
 ## Pruebas
 
