@@ -13,7 +13,7 @@ Hecho por **Luchotekk.Company**.
 | ![Plantillas](docs/capturas/2-plantillas.png) Plantillas | ![Mapa de pines](docs/capturas/3-mapa-de-pines.png) Mapa de pines |
 | ![Buscar librerías](docs/capturas/4-buscar-librerias.png) Buscar librerías | ![Librerías instaladas](docs/capturas/5-librerias-instaladas.png) Librerías instaladas |
 | ![Proyecto](docs/capturas/6-proyecto.png) Revisar includes | ![Monitor serie](docs/capturas/7-monitor-serie.png) Monitor serie |
-| ![Bluetooth BLE](docs/capturas/8-bluetooth-ble.png) Terminal Bluetooth BLE | |
+| ![Bluetooth BLE](docs/capturas/8-bluetooth-ble.png) Terminal Bluetooth BLE | ![Gráfica](docs/capturas/9-grafica.png) Gráfica del monitor |
 
 </details>
 
@@ -24,6 +24,13 @@ Hecho por **Luchotekk.Company**.
 3. Abre Esp32Studio. La primera vez te pide instalar el soporte de placas ESP32 (unos 500 MB, solo una vez).
 
 No necesitas Arduino IDE ni arduino-cli: el instalador ya lo trae.
+
+## Novedades v5.2
+
+- **Gráfica:** pestaña junto al monitor serie que dibuja en vivo los números que imprime la placa (`Temperatura: 24.3` o varios separados por espacios).
+- **Autocompletar ESP32:** al escribir salen `pinMode`, `digitalWrite`, `WiFi.begin`, `Serial.printf`, `ledcAttach`, deep sleep, tareas FreeRTOS… con explicación en español.
+- **Puerto automático:** si hay una sola placa USB conectada se elige sola, y la lista se actualiza al conectar o desconectar el cable.
+- **Uso de memoria:** al compilar, la barra de abajo muestra cuánto ocupa tu programa de la flash y de la RAM (ámbar desde 75 %, rojo desde 90 %).
 
 ## Novedades v5.1
 

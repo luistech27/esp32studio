@@ -33,6 +33,7 @@ function log(text, cls) {
 function showBottom(tab) {
   document.querySelectorAll('[data-btab]').forEach(b => b.classList.toggle('active', b.dataset.btab === tab));
   document.querySelectorAll('.btab').forEach(t => (t.hidden = t.id !== 'btab-' + tab));
+  if (tab === 'plot') Plot.draw();
 }
 let streamId = 0;
 let streamBuf = '';
@@ -136,13 +137,22 @@ async function refreshPorts() {
   }
   sel.append(new Option('📶 Escribir IP…', '__ip'));
   if (ports.some(p => p.address === prev)) sel.value = prev;
+  else {
+    // Una sola placa USB conectada (con VID: no cuenta el COM fijo de la PC ni Bluetooth): se elige sola.
+    const usb = ports.filter(p => p.protocol === 'serial' && p.properties?.vid && !names[p.address]?.bt);
+    if (usb.length === 1) { sel.value = usb[0].address; store.set('port', sel.value); }
+  }
   onPortChange();
 }
+// Al conectar o desconectar un USB se actualiza la lista sola (no mientras compila o carga: la placa se reinicia).
+let portsPending = false;
+api.onPortsChanged(() => { if (busy) portsPending = true; else refreshPorts(); });
 function isNet() { return $('port').selectedOptions[0]?.dataset.net === '1'; }
-function onPortChange() {
+function onPortChange(ev) {
   $('ipInput').hidden = $('port').value !== '__ip';
   if ($('port').value === '__ip') return $('ipInput').focus();
-  store.set('port', $('port').value);
+  // Si la placa se desconectó un momento no se olvida su puerto; solo se guarda vacío si lo eliges tú.
+  if ($('port').value || ev) store.set('port', $('port').value);
   const vid = $('port').selectedOptions[0]?.dataset.vid;
   // Placas con USB nativo necesitan CDC On Boot para que Serial salga por ese USB.
   if (vid) $('cdc').checked = vid === '303A';
@@ -185,6 +195,7 @@ function loadMonaco() {
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyR, () => compile(false));
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyU, () => compile(true));
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyO, openSketch);
+      Snippets.register(monaco);
       resolve();
     });
   });
@@ -285,6 +296,7 @@ async function compile(upload) {
   args.push(sketch.dir);
   const t0 = Date.now();
   let { code, text } = await run(args);
+  showMem(code === 0 && Plot.memUsage(text));
   if (ota && code === 0) {
     // La carga va aparte con espota y el .bin ya compilado; la clave sale de secrets.h.
     const prop = await buildProps();
@@ -298,11 +310,31 @@ async function compile(upload) {
   window.V4?.afterCompile(code === 0);
   busy = false;
   $('btnVerify').disabled = $('btnUpload').disabled = false;
+  if (portsPending) { portsPending = false; refreshPorts(); }
   if (upload && code === 0 && wasMonitoring) {
     showBottom('mon');
     if (ota) return reopenWifiMonitor();
     await new Promise(r => setTimeout(r, 1500)); // espera a que el USB nativo reaparezca
     await api.monReopen();
+  }
+}
+
+// Barras de flash y RAM en la barra de estado (rojo desde 90 %).
+function showMem(m) {
+  const st = $('stMem');
+  st.hidden = !m;
+  st.innerHTML = '';
+  if (!m) return;
+  for (const [label, v] of [['Flash', m.flash], ['RAM', m.ram]]) {
+    if (!v) continue;
+    const pct = Math.round(v.used / v.max * 100);
+    const s = el('span', 'mem' + (pct >= 90 ? ' err' : pct >= 75 ? ' warn' : ''));
+    s.title = `${label}: ${v.used.toLocaleString('es')} de ${v.max.toLocaleString('es')} bytes`;
+    const bar = el('span', 'bar');
+    bar.append(el('i'));
+    bar.firstChild.style.width = Math.min(pct, 100) + '%';
+    s.append(label, bar, pct + ' %');
+    st.append(s);
   }
 }
 
@@ -315,6 +347,7 @@ function monAppend(text) {
   if ($('autoscroll').checked) mon.scrollTop = mon.scrollHeight;
   if (/Brownout detector was triggered/i.test(text)) showDiag(text);
   window.V4?.watchCrash(text);
+  Plot.feed(text);
 }
 let serial = null; // { port, reader }
 let wifiMon = false;
@@ -656,6 +689,7 @@ async function init() {
   $('btnClear').onclick = () => {
     if (!$('btab-mon').hidden) { mon.textContent = ''; window.V4?.clearCrash(); }
     else if (!$('btab-ble').hidden) $('bleLog').textContent = '';
+    else if (!$('btab-plot').hidden) Plot.clear();
     else { out.textContent = ''; $('diag').innerHTML = ''; }
   };
   document.querySelectorAll('[data-btab]').forEach(b => (b.onclick = () => showBottom(b.dataset.btab)));

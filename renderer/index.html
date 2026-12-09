@@ -122,6 +122,7 @@
     <nav class="tabs" role="tablist">
       <button data-btab="out" class="active">Salida</button>
       <button data-btab="mon">Monitor serie <span id="monDot" class="dot"></span></button>
+      <button data-btab="plot">Gráfica</button>
       <button data-btab="ble">Bluetooth BLE <span id="bleDot" class="dot"></span></button>
       <span class="spacer"></span>
       <button id="btnClear" class="icon small" title="Limpiar" aria-label="Limpiar">⌫</button>
@@ -144,6 +145,14 @@
         <button id="btnCrash" class="primary" hidden title="Traduce el fallo a funciones y líneas de tu código">💥 Explicar fallo</button>
       </div>
       <pre id="mon"></pre>
+    </div>
+    <div class="btab" id="btab-plot" hidden>
+      <div class="row mon-bar"><span id="plotLegend" class="plot-legend"></span><span class="spacer"></span><span class="hint">Grafica los números que imprime el monitor serie</span></div>
+      <div class="plot-wrap">
+        <canvas id="plot" aria-label="Gráfica de los valores del monitor serie"></canvas>
+        <p id="plotEmpty" class="hint plot-empty">Conecta el monitor serie e imprime números, por ejemplo <code>Serial.printf("Temperatura: %.1f
+", t);</code> o varios separados por espacios.</p>
+      </div>
     </div>
     <div class="btab" id="btab-ble" hidden>
       <div class="row mon-bar">
@@ -176,12 +185,15 @@
   <footer class="status">
     <span id="stBoard"></span>
     <span id="stCore"></span>
+    <span id="stMem" hidden></span>
     <span class="spacer"></span>
-    <span>Esp32Studio v5.1 · hecho por <b>Luchotekk.Company</b></span>
+    <span>Esp32Studio v5.2 · hecho por <b>Luchotekk.Company</b></span>
   </footer>
 
   <script src="../node_modules/monaco-editor/min/vs/loader.js"></script>
   <script src="errors.js"></script>
+  <script src="plot.js"></script>
+  <script src="snippets.js"></script>
   <script src="templates.js"></script>
   <script src="pins.js"></script>
   <script src="crash.js"></script>

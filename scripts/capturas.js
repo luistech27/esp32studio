@@ -48,6 +48,7 @@ const shots = {
   '6-proyecto': `showSide('project'); for (let i = 0; i < 60 && !$('projectList').innerText.trim(); i++) await wait(500); await wait(1500);`,
   '7-monitor-serie': `showBottom('mon'); for (let i = 0; i < 6; i++) monAppend('Temperatura: ' + (24 + i * 0.3).toFixed(1) + ' C\\n');`,
   '8-bluetooth-ble': `showBottom('ble');`,
+  '9-grafica': `showBottom('plot'); for (let i = 0; i < 160; i++) monAppend('Temperatura: ' + (24 + Math.sin(i / 9) * 3).toFixed(1) + ' C, Humedad=' + (55 + Math.cos(i / 13) * 8).toFixed(0) + '\\n');`,
 };
 
 const only = process.argv[2]; // opcional: solo las capturas cuyo nombre contenga este texto

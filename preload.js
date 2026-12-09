@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('api', {
   otaStream: (id, platformPath, ip, pass, bin) => ipcRenderer.invoke('ota:stream', id, platformPath, ip, pass, bin),
   cliKill: id => ipcRenderer.invoke('cli:kill', id),
   onCliOut: on('cli:out'),
+  onPortsChanged: on('ports:changed'),
   fromTemplate: files => ipcRenderer.invoke('fs:fromTemplate', files),
   otaPass: dir => ipcRenderer.invoke('fs:otaPass', dir),
   tcpOpen: host => ipcRenderer.invoke('tcp:open', host),

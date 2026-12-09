@@ -132,6 +132,20 @@ ipcMain.handle('ports:names', () => new Promise(resolve => {
     resolve(map);
   });
 }));
+// Avisa al renderer cuando aparece o desaparece un COM (el registro de Windows se lee en milisegundos).
+let lastComs = null;
+setInterval(() => {
+  if (!win || win.isDestroyed()) return;
+  const p = spawn('reg', ['query', 'HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM'], { windowsHide: true });
+  let out = '';
+  p.stdout.on('data', d => (out += d));
+  p.on('error', () => {});
+  p.on('close', () => {
+    const coms = (out.match(/COM\d+/g) || []).sort().join(',');
+    if (lastComs !== null && coms !== lastComs) send('ports:changed');
+    lastComs = coms;
+  });
+}, 2000);
 ipcMain.handle('mon:target', (_e, port) => { serialTarget = port; });
 // Reabrir el monitor tras cargar: Chromium pide un gesto del usuario para requestPort().
 ipcMain.handle('mon:reopen', () => win.webContents.executeJavaScript('startMonitor()', true));
