@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('api', {
   newFile: dir => ipcRenderer.invoke('fs:newFile', dir),
   writeFile: (file, content) => ipcRenderer.invoke('fs:write', file, content),
   pickZip: () => ipcRenderer.invoke('dlg:zip'),
+  saveText: (name, content) => ipcRenderer.invoke('dlg:saveText', name, content),
   buildDir: () => ipcRenderer.invoke('app:buildDir'),
   recommended: () => ipcRenderer.invoke('data:recommended'),
   latestRelease: () => ipcRenderer.invoke('app:latest'),

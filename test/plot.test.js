@@ -24,3 +24,11 @@ test('autocompletar: cada sugerencia tiene texto y explicación', () => {
   for (const [label, text, doc] of ITEMS) assert.ok(label && text && doc.length > 10, label);
   assert.equal(new Set(ITEMS.map(i => i[0])).size, ITEMS.length);
 });
+
+test('csv: una columna por serie y huecos vacíos', () => {
+  const { toCsv } = require('../renderer/plot.js');
+  const t = new Date(2026, 11, 9, 10, 5, 3, 7).getTime();
+  const csv = toCsv([{ t, v: { Temperatura: 24.3 } }, { t, v: { Temperatura: 24.5, 'Hum, rel': 60 } }]);
+  assert.equal(csv, 'hora,Temperatura,"Hum, rel"\n2026-12-09 10:05:03.007,24.3,\n2026-12-09 10:05:03.007,24.5,60\n');
+  assert.equal(toCsv([]), '');
+});

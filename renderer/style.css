@@ -142,3 +142,4 @@ button.warnb { border-color: #fbbf24; color: #fde68a; }
 .mem.warn .bar i { background: var(--warn); }
 .mem.err .bar i { background: var(--err); }
 .mem.err { color: var(--err); }
+.mon-filter { width: 170px; flex: none !important; }

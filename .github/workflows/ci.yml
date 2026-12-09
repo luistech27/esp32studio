@@ -1,0 +1,27 @@
+# Corre las pruebas en Windows y Linux en cada push y pull request.
+name: Pruebas
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1' # las pruebas no abren la app
+      - name: Revisar sintaxis
+        run: node -e "for (const f of ['main.js','preload.js',...require('fs').readdirSync('renderer').filter(n=>n.endsWith('.js')).map(n=>'renderer/'+n)]) require('child_process').execFileSync(process.execPath,['--check',f],{stdio:'inherit'})"
+      - run: npm test

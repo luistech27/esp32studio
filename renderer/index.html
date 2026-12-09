@@ -142,12 +142,15 @@
           <option value="\n">LF (\n)</option><option value="\r\n">CR+LF</option><option value="">Sin fin</option>
         </select>
         <label class="check"><input type="checkbox" id="autoscroll" checked> Auto-scroll</label>
+        <label class="check" title="Pone la hora a cada línea que llega"><input type="checkbox" id="monTime"> Hora</label>
+        <input id="monFilter" class="mon-filter" type="search" placeholder="Buscar en el monitor" aria-label="Buscar en el monitor (muestra solo las líneas que coinciden)">
+        <button id="btnMonSave" title="Guarda todo lo que llegó al monitor en un archivo .txt">Guardar .txt</button>
         <button id="btnCrash" class="primary" hidden title="Traduce el fallo a funciones y líneas de tu código">💥 Explicar fallo</button>
       </div>
       <pre id="mon"></pre>
     </div>
     <div class="btab" id="btab-plot" hidden>
-      <div class="row mon-bar"><span id="plotLegend" class="plot-legend"></span><span class="spacer"></span><span class="hint">Grafica los números que imprime el monitor serie</span></div>
+      <div class="row mon-bar"><span id="plotLegend" class="plot-legend"></span><span class="spacer"></span><span class="hint">Grafica los números que imprime el monitor serie</span><button id="btnPlotCsv" title="Guarda todos los valores recibidos en un .csv (Excel, Sheets)">Exportar .csv</button></div>
       <div class="plot-wrap">
         <canvas id="plot" aria-label="Gráfica de los valores del monitor serie"></canvas>
         <p id="plotEmpty" class="hint plot-empty">Conecta el monitor serie e imprime números, por ejemplo <code>Serial.printf("Temperatura: %.1f

@@ -29,7 +29,17 @@
     return flash || ram ? { flash, ram } : null;
   }
 
-  const api = { parseLine, memUsage };
+  // Filas {t: ms, v: {nombre: valor}} -> CSV con una columna por serie (vacía si esa línea no la traía).
+  function toCsv(rows) {
+    if (!rows.length) return '';
+    const names = [...new Set(rows.flatMap(r => Object.keys(r.v)))];
+    const q = s => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+    const pad = n => String(n).padStart(2, '0');
+    const time = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${d.toTimeString().slice(0, 8)}.${String(d.getMilliseconds()).padStart(3, '0')}`; };
+    return ['hora,' + names.map(q).join(','), ...rows.map(r => time(r.t) + ',' + names.map(n => (n in r.v ? r.v[n] : '')).join(','))].join('\n') + '\n';
+  }
+
+  const api = { parseLine, memUsage, toCsv };
   if (typeof module !== 'undefined') { module.exports = api; return; }
   root.Plot = api;
 
@@ -38,6 +48,8 @@
   const COLORS = ['#22d3ee', '#fbbf24', '#34d399', '#f472b6', '#818cf8', '#f87171'];
   const series = new Map(); // nombre -> [valores]
   let partial = '';
+  const rows = []; // para exportar; shortcut: guarda las últimas 50 000 líneas, ampliar si piden sesiones más largas
+
   let queued = false;
 
   api.feed = text => {
@@ -49,6 +61,8 @@
       const r = parseLine(l);
       if (!r) continue;
       got = true;
+      rows.push({ t: Date.now(), v: r });
+      if (rows.length > 50000) rows.shift();
       for (const [k, v] of Object.entries(r)) {
         if (!series.has(k)) { if (series.size >= COLORS.length) continue; series.set(k, []); }
         const a = series.get(k);
@@ -58,7 +72,8 @@
     }
     if (got) api.draw();
   };
-  api.clear = () => { series.clear(); partial = ''; api.draw(); };
+  api.clear = () => { series.clear(); rows.length = 0; partial = ''; api.draw(); };
+  api.csv = () => toCsv(rows);
   api.draw = () => {
     if (queued) return;
     queued = true;

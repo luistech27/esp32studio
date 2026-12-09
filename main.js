@@ -246,6 +246,15 @@ ipcMain.handle('dlg:zip', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Librería (.zip)', filters: [{ name: 'ZIP', extensions: ['zip'] }], properties: ['openFile'] });
   return r.canceled ? null : r.filePaths[0];
 });
+// Guarda texto (monitor .txt, gráfica .csv) donde el usuario elija en el diálogo.
+ipcMain.handle('dlg:saveText', async (_e, name, content) => {
+  if (typeof name !== 'string' || typeof content !== 'string') return false;
+  const ext = path.extname(name).slice(1) || 'txt';
+  const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), path.basename(name)), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+  if (r.canceled || !r.filePath) return false;
+  await fs.writeFile(r.filePath, content, 'utf8');
+  return true;
+});
 ipcMain.handle('app:buildDir', () => path.join(app.getPath('userData'), 'build'));
 ipcMain.handle('data:recommended', () => require('./renderer/recommended.json'));
 // Última versión publicada en GitHub (solo lectura; la app no descarga nada sola).

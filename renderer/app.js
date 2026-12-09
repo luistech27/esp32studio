@@ -341,14 +341,38 @@ function showMem(m) {
 // ---------- Monitor serie ----------
 let monOn = false;
 const mon = $('mon');
+let monText = ''; // todo lo recibido; el <pre> muestra esto o solo las líneas que coinciden con la búsqueda
+let monAtLineStart = true;
+function stamp() {
+  const d = new Date();
+  return `[${d.toTimeString().slice(0, 8)}.${String(d.getMilliseconds()).padStart(3, '0')}] `;
+}
 function monAppend(text) {
-  mon.textContent += text;
-  if (mon.textContent.length > 200000) mon.textContent = mon.textContent.slice(-150000);
-  if ($('autoscroll').checked) mon.scrollTop = mon.scrollHeight;
+  let t = text;
+  if ($('monTime').checked) {
+    const ts = stamp();
+    t = t.replace(/\r/g, '').split('\n').map((s, i) => ((i > 0 || monAtLineStart) && s ? ts + s : s)).join('\n');
+  }
+  if (text) monAtLineStart = text.endsWith('\n');
+  monText += t;
+  if (monText.length > 200000) monText = monText.slice(-150000);
+  renderMon();
   if (/Brownout detector was triggered/i.test(text)) showDiag(text);
   window.V4?.watchCrash(text);
   Plot.feed(text);
 }
+let monQueued = false;
+function renderMon() {
+  if (monQueued) return;
+  monQueued = true;
+  requestAnimationFrame(() => {
+    monQueued = false;
+    const q = $('monFilter').value.trim().toLowerCase();
+    mon.textContent = q ? monText.split('\n').filter(l => l.toLowerCase().includes(q)).join('\n') : monText;
+    if ($('autoscroll').checked) mon.scrollTop = mon.scrollHeight;
+  });
+}
+const fileStamp = () => new Date().toISOString().slice(0, 16).replace('T', '-').replace(':', '');
 let serial = null; // { port, reader }
 let wifiMon = false;
 function monConnected(label) {
@@ -681,13 +705,16 @@ async function init() {
     openFile(f.path);
   };
   $('btnMon').onclick = () => (monOn ? stopMonitor() : startMonitor());
+  $('monFilter').oninput = renderMon;
+  $('btnMonSave').onclick = () => monText && api.saveText(`monitor-${fileStamp()}.txt`, monText);
+  $('btnPlotCsv').onclick = () => { const csv = Plot.csv(); if (csv) api.saveText(`grafica-${fileStamp()}.csv`, csv); };
   $('monInput').onkeydown = e => {
     if (e.key !== 'Enter' || !monOn) return;
     monSend(e.target.value + $('eol').value.replace('\\r', '\r').replace('\\n', '\n'));
     e.target.value = '';
   };
   $('btnClear').onclick = () => {
-    if (!$('btab-mon').hidden) { mon.textContent = ''; window.V4?.clearCrash(); }
+    if (!$('btab-mon').hidden) { monText = ''; renderMon(); window.V4?.clearCrash(); }
     else if (!$('btab-ble').hidden) $('bleLog').textContent = '';
     else if (!$('btab-plot').hidden) Plot.clear();
     else { out.textContent = ''; $('diag').innerHTML = ''; }
