@@ -58,7 +58,7 @@ jobs:
           arduino-cli core install arduino:avr rp2040:rp2040 esp32:esp32 --additional-urls "$URLS"
       - name: Compilar plantillas
         env:
-          ONLY: blink,analog-plot # las de WiFi/BLE necesitan librerías y tardan; se prueban en local
+          ONLY: blink,analog-plot,motor-dc,stepper,robot-obstacles,encoder,pid # las de WiFi/BLE necesitan librerías y tardan; se prueban en local
         run: node test/compile-templates.js arduino:avr:uno arduino:avr:nano:cpu=atmega328old arduino:avr:mega:cpu=atmega2560 rp2040:rp2040:rpipico esp32:esp32:esp32 esp32:esp32:esp32c6
       - name: Compilar los ejemplos de las fichas de componentes
         run: node test/compile-components.js uno pico esp32c6

@@ -3,22 +3,25 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { TEMPLATES } = require('../renderer/templates.js');
+const { TEMPLATES, forBoard } = require('../renderer/templates.js');
+const Boards = require('../renderer/boards.js');
 
 const boards = process.argv.slice(2).length ? process.argv.slice(2) : ['esp32:esp32:esp32'];
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'esp32studio-tpl-'));
 let bad = 0;
 const only = process.env.ONLY?.split(','); // ONLY=ble-uart,ble-scan para probar algunas
 for (const t of TEMPLATES.filter(t => !only || only.includes(t.id))) {
-  const dir = path.join(root, 'tpl_' + t.id);
-  fs.mkdirSync(dir);
-  for (const [name, content] of Object.entries(t.files)) {
-    fs.mkdirSync(path.join(dir, path.dirname(name)), { recursive: true }); // data/index.html
-    fs.writeFileSync(path.join(dir, name === 'main.ino' ? 'tpl_' + t.id + '.ino' : name), content);
-  }
   for (const fqbn of boards) {
     if (t.boards && !t.boards.includes(fqbn.split(':')[2])) continue; // plantilla solo para ciertas placas
     if (!t.any && !fqbn.startsWith('esp32:')) continue; // sin "any": usa WiFi/Bluetooth del ESP32
+    // Una carpeta por placa: las plantillas de robótica llevan los pines de cada placa.
+    const name = 'tpl_' + t.id.replace(/\W/g, '_') + '_' + fqbn.replace(/\W/g, '_');
+    const dir = path.join(root, name);
+    const b = Boards.BOARDS.find(x => x.fqbn === fqbn) || Boards.byId('esp32');
+    for (const [file, content] of Object.entries(forBoard(t, b))) {
+      fs.mkdirSync(path.join(dir, path.dirname(file)), { recursive: true }); // data/index.html
+      fs.writeFileSync(path.join(dir, file === 'main.ino' ? name + '.ino' : file), content);
+    }
     try {
       // build-path propio por placa: arduino-cli falla al reusar la carpeta con otra placa.
       const build = path.join(root, 'build', t.id + '-' + fqbn.replace(/\W/g, '_'));

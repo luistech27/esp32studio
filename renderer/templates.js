@@ -97,6 +97,256 @@ void loop() {
       },
     },
     {
+      id: 'motor-dc', name: 'Robótica: motor DC con L298N / TB6612', any: true,
+      desc: 'Acelera y frena un motor en los dos sentidos. Mira la velocidad en la pestaña Gráfica.',
+      libs: [],
+      files: {
+        'main.ino': `// Motor DC con driver L298N o TB6612 (pines para {BOARD}).
+// IN1 -> {M1}, IN2 -> {M2}, GND del driver con GND de la placa.
+// L298N: deja puesto el jumper de ENA. TB6612: PWMA y STBY a 3.3/5 V.
+// El motor se alimenta del driver (pilas o fuente), NUNCA del pin 5V de la placa.
+const int IN1 = {M1}, IN2 = {M2};
+
+// velocidad de -255 (atrás) a 255 (adelante); 0 = frenar
+void motor(int velocidad) {
+  velocidad = constrain(velocidad, -255, 255);
+  analogWrite(IN1, velocidad > 0 ? velocidad : 0);
+  analogWrite(IN2, velocidad < 0 ? -velocidad : 0);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(IN1, OUTPUT);
+  pinMode(IN2, OUTPUT);
+}
+
+void loop() {
+  for (int v = -255; v <= 255; v += 5) { motor(v); Serial.print("Velocidad: "); Serial.println(v); delay(40); }
+  for (int v = 255; v >= -255; v -= 5) { motor(v); Serial.print("Velocidad: "); Serial.println(v); delay(40); }
+}
+`,
+      },
+    },
+    {
+      id: 'stepper', name: 'Robótica: motor paso a paso 28BYJ-48', any: true,
+      desc: 'Una vuelta adelante y una atrás con el 28BYJ-48 y su placa ULN2003. Sin librerías.',
+      libs: [],
+      files: {
+        'main.ino': `// Motor paso a paso 28BYJ-48 con placa ULN2003 (pines para {BOARD}).
+// IN1 -> {M1}, IN2 -> {M2}, IN3 -> {M3}, IN4 -> {M4}.
+// Alimenta la ULN2003 con 5 V (el motor consume ~240 mA) y une los GND.
+const int PINES[4] = {{M1}, {M2}, {M3}, {M4}};
+const int PASOS_POR_VUELTA = 4096;  // medio paso, con la caja reductora
+const int ESPERA_US = 1000;         // menos = más rápido (bajo ~800 se salta pasos)
+
+// Medio paso: 8 combinaciones de bobinas
+const byte SECUENCIA[8] = {0b1000, 0b1100, 0b0100, 0b0110, 0b0010, 0b0011, 0b0001, 0b1001};
+int fase = 0;
+
+void girar(long pasos) {
+  int dir = pasos > 0 ? 1 : -1;
+  for (long i = 0; i < abs(pasos); i++) {
+    fase = (fase + dir + 8) % 8;
+    for (int b = 0; b < 4; b++) digitalWrite(PINES[b], (SECUENCIA[fase] >> (3 - b)) & 1);
+    delayMicroseconds(ESPERA_US);
+  }
+  for (int b = 0; b < 4; b++) digitalWrite(PINES[b], LOW);  // apaga bobinas: no se calienta
+}
+
+void setup() {
+  Serial.begin(115200);
+  for (int b = 0; b < 4; b++) pinMode(PINES[b], OUTPUT);
+}
+
+void loop() {
+  Serial.println("Una vuelta adelante");
+  girar(PASOS_POR_VUELTA);
+  delay(500);
+  Serial.println("Una vuelta atrás");
+  girar(-PASOS_POR_VUELTA);
+  delay(500);
+}
+`,
+      },
+    },
+    {
+      id: 'robot-obstacles', name: 'Robótica: robot que esquiva obstáculos', any: true,
+      desc: 'Carrito de 2 motores con L298N y sensor HC-SR04: avanza, y si ve algo cerca retrocede y gira.',
+      libs: [],
+      files: {
+        'main.ino': `// Robot que esquiva obstáculos (pines para {BOARD}).
+// L298N: IN1 -> {M1}, IN2 -> {M2} (motor izquierdo), IN3 -> {M3}, IN4 -> {M4} (motor derecho).
+//        Deja puestos los jumpers de ENA y ENB. GND del L298N con GND de la placa.
+// HC-SR04: TRIG -> {I1}, ECHO -> {I2}{ECHO_NOTE}
+const int IN1 = {M1}, IN2 = {M2}, IN3 = {M3}, IN4 = {M4};
+const int TRIG = {I1}, ECHO = {I2};
+const int VELOCIDAD = 180;   // 0-255; si el robot no arranca, súbela
+const int DISTANCIA_CM = 20; // a esta distancia esquiva
+
+void motores(int izq, int der) {
+  analogWrite(IN1, izq > 0 ? izq : 0);
+  analogWrite(IN2, izq < 0 ? -izq : 0);
+  analogWrite(IN3, der > 0 ? der : 0);
+  analogWrite(IN4, der < 0 ? -der : 0);
+}
+
+float distancia() {
+  digitalWrite(TRIG, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG, LOW);
+  long us = pulseIn(ECHO, HIGH, 30000);  // 30 ms = nada a menos de ~5 m
+  return us ? us / 58.0 : 999;
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(IN1, OUTPUT); pinMode(IN2, OUTPUT); pinMode(IN3, OUTPUT); pinMode(IN4, OUTPUT);
+  pinMode(TRIG, OUTPUT);
+  pinMode(ECHO, INPUT);
+  delay(2000);  // tiempo para dejarlo en el piso
+}
+
+void loop() {
+  float d = distancia();
+  Serial.print("Distancia: ");
+  Serial.println(d);
+  if (d < DISTANCIA_CM) {
+    motores(-VELOCIDAD, -VELOCIDAD);  // atrás
+    delay(400);
+    motores(VELOCIDAD, -VELOCIDAD);   // gira sobre sí mismo
+    delay(350);
+  } else {
+    motores(VELOCIDAD, VELOCIDAD);    // adelante
+  }
+  delay(50);
+}
+`,
+      },
+    },
+    {
+      id: 'encoder', name: 'Robótica: leer un encoder', any: true,
+      desc: 'Cuenta los pulsos de un encoder (de motor o perilla KY-040) con interrupciones y los grafica.',
+      libs: [],
+      files: {
+        'main.ino': `// Encoder de cuadratura: motor con encoder o perilla KY-040 (pines para {BOARD}).
+// Canal A (CLK) -> {I1}, canal B (DT) -> {I2}, VCC -> 3.3 V o 5 V según tu placa, GND -> GND.
+#ifndef IRAM_ATTR
+#define IRAM_ATTR  // solo el ESP32 necesita guardar la interrupción en RAM
+#endif
+const int ENC_A = {I1}, ENC_B = {I2};
+volatile long pulsos = 0;
+
+void IRAM_ATTR alGirar() {
+  pulsos += digitalRead(ENC_B) ? 1 : -1;  // B dice el sentido
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(ENC_A, INPUT_PULLUP);
+  pinMode(ENC_B, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(ENC_A), alGirar, RISING);
+}
+
+void loop() {
+  noInterrupts();
+  long p = pulsos;
+  interrupts();
+  Serial.print("Pulsos: ");
+  Serial.println(p);
+  delay(100);
+}
+`,
+      },
+    },
+    {
+      id: 'pid', name: 'Robótica: control PID de velocidad', any: true,
+      desc: 'Motor DC con encoder que mantiene la velocidad que pidas. Ajusta Kp, Ki y Kd en vivo desde la pestaña Gráfica → Ajuste PID.',
+      libs: [],
+      files: {
+        'main.ino': `// Control PID de velocidad: motor DC con encoder (pines para {BOARD}).
+// Driver L298N/TB6612: IN1 -> {M1}, IN2 -> {M2} (jumper de ENA puesto).
+// Encoder del motor: canal A -> {I1}, canal B -> {I2}.
+// Abre el monitor serie y la pestaña Gráfica: el panel "Ajuste PID" manda kp=, ki=, kd= y obj=.
+#ifndef IRAM_ATTR
+#define IRAM_ATTR
+#endif
+const int IN1 = {M1}, IN2 = {M2}, ENC_A = {I1}, ENC_B = {I2};
+const unsigned long PERIODO_MS = 50;
+
+float kp = 0.5, ki = 1.0, kd = 0.0;
+float objetivo = 300;  // pulsos por segundo; negativo = al revés
+float integral = 0, errorPrevio = 0;
+volatile long pulsos = 0;
+
+void IRAM_ATTR alGirar() { pulsos += digitalRead(ENC_B) ? 1 : -1; }
+
+void motor(int u) {
+  u = constrain(u, -255, 255);
+  analogWrite(IN1, u > 0 ? u : 0);
+  analogWrite(IN2, u < 0 ? -u : 0);
+}
+
+// Lee líneas como "kp=1.5" que manda Esp32Studio (o que escribas en el monitor).
+void leerComandos() {
+  static char linea[24];
+  static byte n = 0;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c != '\\n' && c != '\\r') { if (n < sizeof(linea) - 1) linea[n++] = c; continue; }
+    linea[n] = 0;
+    n = 0;
+    char *igual = strchr(linea, '=');
+    if (!igual) continue;
+    *igual = 0;
+    float v = atof(igual + 1);
+    if (!strcmp(linea, "kp")) kp = v;
+    else if (!strcmp(linea, "ki")) ki = v;
+    else if (!strcmp(linea, "kd")) kd = v;
+    else if (!strcmp(linea, "obj")) objetivo = v;
+    else continue;
+    integral = 0;  // empieza limpio con los valores nuevos
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(IN1, OUTPUT);
+  pinMode(IN2, OUTPUT);
+  pinMode(ENC_A, INPUT_PULLUP);
+  pinMode(ENC_B, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(ENC_A), alGirar, RISING);
+}
+
+void loop() {
+  leerComandos();
+  static unsigned long antes = 0;
+  if (millis() - antes < PERIODO_MS) return;
+  antes += PERIODO_MS;
+
+  noInterrupts();
+  long p = pulsos;
+  pulsos = 0;
+  interrupts();
+
+  const float dt = PERIODO_MS / 1000.0;
+  float velocidad = p / dt;
+  float error = objetivo - velocidad;
+  integral = constrain(integral + error * dt, -255 / max(ki, 0.01f), 255 / max(ki, 0.01f));  // sin "windup"
+  float derivada = (error - errorPrevio) / dt;
+  errorPrevio = error;
+  float salida = kp * error + ki * integral + kd * derivada;
+  motor(salida);
+
+  Serial.print("Objetivo: "); Serial.print(objetivo);
+  Serial.print(" Velocidad: "); Serial.print(velocidad);
+  Serial.print(" Salida: "); Serial.println(constrain(salida, -255, 255));
+}
+`,
+      },
+    },
+    {
       id: 'ota', name: 'OTA + Monitor por WiFi',
       desc: 'Empieza aquí: después de cargarla una vez por USB, cargas y ves el monitor sin cable.',
       libs: [],
@@ -501,6 +751,27 @@ void loop() {
     },
   ];
 
-  const api = { TEMPLATES };
+  // Pines de las plantillas de robótica por placa. M1-M4: salidas con PWM para el driver; I1-I2: con interrupción.
+  // ESP32: se evitan los pines de la flash, del USB y los de solo entrada.
+  const AVR = { M: [5, 6, 9, 10], I: [2, 3] };
+  const ROBOT = {
+    esp32: { M: [25, 26, 27, 14], I: [32, 33] },
+    esp32s3: { M: [5, 6, 7, 15], I: [16, 17] },
+    esp32c3: { M: [4, 5, 6, 7], I: [0, 1] },
+    esp32c6: { M: [4, 5, 6, 7], I: [18, 19] },
+    uno: AVR, nano: AVR, 'nano-old': AVR, mega: AVR,
+    pico: { M: [10, 11, 12, 13], I: [14, 15] },
+  };
+  // Archivos de la plantilla con los pines de la placa (b = objeto de boards.js).
+  function forBoard(t, b) {
+    const p = ROBOT[b.id] || ROBOT.esp32;
+    const v = { BOARD: b.name, M1: p.M[0], M2: p.M[1], M3: p.M[2], M4: p.M[3], I1: p.I[0], I2: p.I[1],
+      ECHO_NOTE: b.family === 'avr' ? '' : '\n//          El ECHO da 5 V: pon un divisor (1 kΩ + 2 kΩ) antes de la placa.' };
+    const files = {};
+    for (const [n, c] of Object.entries(t.files)) files[n] = c.replace(/\{(BOARD|M[1-4]|I[12]|ECHO_NOTE)\}/g, (_, k) => String(v[k]));
+    return files;
+  }
+
+  const api = { TEMPLATES, ROBOT, forBoard };
   if (typeof module !== 'undefined') module.exports = api; else root.Templates = api;
 })(this);

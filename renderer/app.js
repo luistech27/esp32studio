@@ -730,7 +730,7 @@ function renderTemplates() {
     const b = el('button', 'primary', 'Crear sketch');
     b.onclick = async () => {
       if (t.boards && !t.boards.includes(board().id) && !confirm(`Esta plantilla no funciona en ${board().name}. ¿Crearla de todos modos?`)) return;
-      const s = await api.fromTemplate(t.files);
+      const s = await api.fromTemplate(Templates.forBoard(t, board()));
       if (!s) return;
       setSketch(s);
       const sec = [...models.values()].find(e => e.name === 'secrets.h');
@@ -798,6 +798,24 @@ async function init() {
   $('monFilter').oninput = renderMon;
   $('btnMonSave').onclick = () => monText && api.saveText(`monitor-${fileStamp()}.txt`, monText);
   $('btnPlotCsv').onclick = () => { const csv = Plot.csv(); if (csv) api.saveText(`grafica-${fileStamp()}.csv`, csv); };
+  // Ajuste PID: cada deslizador manda "kp=1.20" al soltarlo; la plantilla "control PID" lo lee.
+  for (const [k, label, max, step, def] of [['kp', 'Kp', 10, 0.05, 0.5], ['ki', 'Ki', 10, 0.05, 1], ['kd', 'Kd', 2, 0.01, 0], ['obj', 'Objetivo', 1000, 10, 300]]) {
+    const wrap = el('label', 'pid-item');
+    const out = el('span', 'pid-val');
+    const inp = el('input');
+    Object.assign(inp, { type: 'range', min: k === 'obj' ? -max : 0, max, step, value: store.get('pid.' + k, def) });
+    inp.setAttribute('aria-label', label);
+    const show = () => (out.textContent = `${label} ${inp.value}`);
+    inp.oninput = show;
+    inp.onchange = () => {
+      store.set('pid.' + k, inp.value);
+      if (!monOn) return log('\nℹ Conecta el monitor serie para mandar el ajuste PID a la placa.\n');
+      monSend(`${k}=${inp.value}\n`);
+    };
+    show();
+    wrap.append(out, inp);
+    $('pidSliders').append(wrap);
+  }
   $('monInput').onkeydown = e => {
     if (e.key !== 'Enter' || !monOn) return;
     monSend(e.target.value + $('eol').value.replace('\\r', '\r').replace('\\n', '\n'));

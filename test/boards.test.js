@@ -50,3 +50,18 @@ test('fichas: cada una existe en Módulos y no deja marcadores sin cambiar', () 
   assert.match(ds.code, /bus\(18, false\)/);
   assert.match(Components.forBoard(Components.find('DS18B20 (temperatura, sonda)'), 'uno').code, /OneWire bus\(2\)/);
 });
+
+test('plantillas de robótica: pines de cada placa, sin marcadores sueltos', () => {
+  const Templates = require('../renderer/templates.js');
+  for (const b of Boards.BOARDS) {
+    assert.ok(Templates.ROBOT[b.id], 'faltan pines de robótica para ' + b.id);
+    for (const t of Templates.TEMPLATES) {
+      const code = Object.values(Templates.forBoard(t, b)).join('\n');
+      assert.doesNotMatch(code, /\{(BOARD|M[1-4]|I[12]|ECHO_NOTE)\}/, `${t.id} en ${b.id}`);
+    }
+  }
+  const uno = Templates.forBoard(Templates.TEMPLATES.find(t => t.id === 'robot-obstacles'), Boards.byId('uno'))['main.ino'];
+  assert.match(uno, /TRIG = 2, ECHO = 3/);
+  assert.doesNotMatch(uno, /divisor/);
+  assert.match(Templates.forBoard(Templates.TEMPLATES.find(t => t.id === 'robot-obstacles'), Boards.byId('esp32c6'))['main.ino'], /divisor/);
+});
