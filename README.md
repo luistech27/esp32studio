@@ -19,11 +19,29 @@ Hecho por **Luchotekk.Company**.
 
 ## Instalar
 
+### Windows
+
 1. Descarga `Esp32Studio-Setup-x.y.z.exe` desde [Releases](https://github.com/luistech27/esp32studio/releases/latest).
 2. Ábrelo. Windows puede decir **"Windows protegió su PC"** porque el instalador no tiene firma digital (cuesta dinero al año): haz clic en **Más información** → **Ejecutar de todas formas**.
 3. Abre Esp32Studio. La primera vez te pide instalar el soporte de placas ESP32 (unos 500 MB, solo una vez).
 
+### Linux
+
+1. Descarga desde [Releases](https://github.com/luistech27/esp32studio/releases/latest) el `.deb` (Ubuntu, Debian, Mint) o el `.AppImage` (cualquier distribución).
+2. `.deb`: `sudo apt install ./Esp32Studio-x.y.z-amd64.deb`. `.AppImage`: dale permiso de ejecución (`chmod +x Esp32Studio-*.AppImage`) y ábrelo.
+3. Para usar el puerto USB tu usuario debe estar en el grupo `dialout` (una sola vez, luego cierra sesión y vuelve a entrar):
+   ```bash
+   sudo usermod -aG dialout $USER
+   ```
+4. La carga por WiFi (OTA) necesita `python3`, que ya viene en casi todas las distribuciones.
+
 No necesitas Arduino IDE ni arduino-cli: el instalador ya lo trae.
+
+## Novedades v5.3
+
+- **Linux:** instaladores `.deb` y `.AppImage`. Puertos `/dev/ttyUSB*` y `/dev/ttyACM*` con su nombre, detección al conectar el USB, carga por WiFi y aviso claro si falta el permiso del puerto.
+- **Monitor serie:** hora en cada línea, buscar, guardar en `.txt`; la gráfica se exporta a `.csv`.
+- **CI:** cada cambio se prueba solo en Windows y Linux (pruebas y abrir la app). Los instaladores de cada Release se arman solos en GitHub.
 
 ## Novedades v5.2
 
@@ -90,7 +108,7 @@ Si dice "El ESP32 no respondió", permite `espota` en el Firewall de Windows (re
 
 ## Desarrollo (desde el código)
 
-- Windows 10/11
+- Windows 10/11 o Linux
 - [Node.js](https://nodejs.org) 20 o más nuevo
 - [arduino-cli](https://arduino.github.io/arduino-cli/latest/installation/) en el PATH
 
@@ -108,7 +126,9 @@ O doble clic en `iniciar.bat`.
 Para generar el instalador (copia tu arduino-cli a `vendor/` y crea `dist/Esp32Studio-Setup-x.y.z.exe`):
 
 ```powershell
-npm run dist
+npm run dist        # Windows: .exe
+npm run dist:linux  # Linux: .AppImage y .deb (correr en Linux)
+npm run smoke       # abre la app y comprueba que arranca
 ```
 
 Para rehacer las capturas de `docs/capturas/` después de cambiar pantallas: `npm run capturas`.

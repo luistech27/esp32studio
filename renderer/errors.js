@@ -19,6 +19,11 @@
       fix: 'Mantén presionado el botón BOOT, dale a Cargar y suéltalo cuando veas "Connecting..." / "Writing". En C3 Mini: BOOT presionado + toca RESET.',
     },
     {
+      re: /Permission denied: '\/dev\/|\[Errno 13\][^\n]*\/dev\/|EACCES[^\n]*\/dev\//i,
+      title: 'Linux no te deja usar el puerto USB',
+      fix: 'Tu usuario no tiene permiso para el puerto. Abre una terminal, ejecuta: sudo usermod -aG dialout $USER  y luego cierra sesión y vuelve a entrar (o reinicia).',
+    },
+    {
       re: /could not open port|Access is denied|Acceso denegado|PermissionError|port is busy|Resource busy/i,
       title: 'El puerto COM está ocupado',
       fix: 'Cierra el monitor serie, el Arduino IDE u otro programa que use ese puerto y vuelve a intentar.',

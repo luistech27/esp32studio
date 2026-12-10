@@ -1,0 +1,44 @@
+# Al publicar una Release en GitHub, arma los instaladores de Windows y Linux y los sube a esa Release.
+name: Instaladores
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release a la que subir los instaladores (ej. v5.3.0)
+        required: true
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            cmd: npx electron-builder --win nsis --publish never
+            files: dist/*.exe
+          - os: ubuntu-latest
+            cmd: npx electron-builder --linux AppImage deb --publish never
+            files: dist/*.AppImage dist/*.deb
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: 1.5.1
+      - run: npm ci
+      - run: node scripts/copy-cli.js
+      - run: ${{ matrix.cmd }}
+      - name: Subir a la Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name || inputs.tag }}" ${{ matrix.files }} --clobber

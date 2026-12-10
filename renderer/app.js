@@ -8,6 +8,7 @@ const BOARDS = [
   { id: 'esp32c3', name: 'ESP32-C3 Mini', fqbn: 'esp32:esp32:esp32c3', nativeUsb: true },
   { id: 'esp32c6', name: 'ESP32-C6', fqbn: 'esp32:esp32:esp32c6', nativeUsb: true },
 ];
+const EXE = api.platform === 'win32' ? '.exe' : ''; // herramientas del núcleo
 const USB_CHIPS = { '303A': 'USB nativo ESP32', '1A86': 'CH340', '10C4': 'CP210x', '0403': 'FTDI' };
 const SYSTEM_HEADERS = /^(Arduino|stdio|stdlib|string|math|stdint|stdbool|stddef|time|ctype|limits|assert|algorithm|vector|map|string|functional|memory|cstring|cstdlib|cmath|pgmspace|sdkconfig)\.h$|\/|^(esp_|freertos|driver|soc|hal|nvs|lwip|mbedtls|rom)/i;
 
@@ -402,7 +403,8 @@ async function startMonitor() {
     serial = { port, reader: port.readable.getReader() };
   } catch (e) {
     monAppend(`\n--- No se pudo abrir ${portName}: ${e.message} ---\n`);
-    showDiag('could not open port ' + e.message);
+    // En Linux casi siempre es falta de permiso (grupo dialout), no un puerto ocupado.
+    showDiag((api.platform === 'linux' ? `Permission denied: '${portName}' ` : 'could not open port ') + e.message);
     return;
   }
   monConnected(`${portName} @ ${$('baud').value}`);

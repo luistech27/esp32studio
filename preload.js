@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const on = ch => cb => ipcRenderer.on(ch, (_e, d) => cb(d));
 
 contextBridge.exposeInMainWorld('api', {
+  platform: process.platform,
   cliJson: args => ipcRenderer.invoke('cli:json', args),
   cliStream: (id, args, opts) => ipcRenderer.invoke('cli:stream', id, args, opts),
   otaStream: (id, platformPath, ip, pass, bin) => ipcRenderer.invoke('ota:stream', id, platformPath, ip, pass, bin),

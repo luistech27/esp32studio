@@ -3,13 +3,21 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const net = require('node:net');
+const os = require('node:os');
+
+const WIN = process.platform === 'win32';
+const EXE = WIN ? '.exe' : '';
 
 // El instalador trae su propio arduino-cli en resources/; con `npm start` se usa el del PATH.
-const BUNDLED_CLI = path.join(process.resourcesPath || '', 'arduino-cli.exe');
+const BUNDLED_CLI = path.join(process.resourcesPath || '', 'arduino-cli' + EXE);
 const CLI = app.isPackaged && require('node:fs').existsSync(BUNDLED_CLI) ? BUNDLED_CLI : 'arduino-cli';
 const REPO = 'luistech27/esp32studio';
 const ESP32_URL = 'https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json';
 const SKETCH_EXT = ['.ino', '.h', '.hpp', '.cpp', '.c'];
+
+// AppImage no instala el ayudante del sandbox de Chromium y Ubuntu 23.10+ bloquea el otro método:
+// sin esto la app no abre. Solo carga archivos locales (sin navegación ni nodeIntegration).
+if (process.platform === 'linux' && process.env.APPIMAGE) app.commandLine.appendSwitch('no-sandbox');
 
 let win;
 const procs = new Map(); // id -> proceso (compilar/cargar/instalar)
@@ -23,7 +31,8 @@ function createWindow() {
   const ses = win.webContents.session;
   ses.on('select-serial-port', (event, portList, _wc, callback) => {
     event.preventDefault();
-    callback(portList.find(p => p.portName === serialTarget)?.portId || '');
+    // En Linux Electron da el nombre corto (ttyUSB0) y arduino-cli la ruta (/dev/ttyUSB0).
+    callback(portList.find(p => p.portName === serialTarget || '/dev/' + p.portName === serialTarget)?.portId || '');
   });
   ses.setPermissionCheckHandler((_wc, perm) => perm === 'serial' || perm === 'bluetooth');
   ses.setDevicePermissionHandler(d => d.deviceType === 'serial' || d.deviceType === 'bluetooth');
@@ -84,12 +93,16 @@ function streamProc(id, p, resolve) {
 ipcMain.handle('ota:stream', (_e, id, platformPath, ip, pass, bin) => new Promise(resolve => {
   const args = ['-r', '-i', ip, '-f', bin];
   if (pass) args.push('-a', pass);
-  streamProc(id, spawn(path.join(platformPath, 'tools', 'espota.exe'), args, { windowsHide: true }), resolve);
+  // Igual que platform.txt del núcleo: espota.exe en Windows, python3 espota.py en Linux.
+  const p = WIN ? spawn(path.join(platformPath, 'tools', 'espota.exe'), args, { windowsHide: true })
+    : spawn('python3', [path.join(platformPath, 'tools', 'espota.py'), ...args]);
+  streamProc(id, p, resolve);
 }));
 // Herramientas del núcleo ESP32 (addr2line, mklittlefs, esptool): solo ejecutables dentro de Arduino15/packages.
 // shortcut: si arduino-cli usa otra carpeta de datos (directories.data), ampliar esta comprobación.
-const PKG = path.join(process.env.LOCALAPPDATA || '', 'Arduino15', 'packages').toLowerCase();
-const toolOk = exe => path.resolve(exe).toLowerCase().startsWith(PKG + path.sep);
+const PKG = WIN ? path.join(process.env.LOCALAPPDATA || '', 'Arduino15', 'packages').toLowerCase()
+  : path.join(os.homedir(), '.arduino15', 'packages');
+const toolOk = exe => (WIN ? path.resolve(exe).toLowerCase() : path.resolve(exe)).startsWith(PKG + path.sep);
 ipcMain.handle('tool:stream', (_e, id, exe, args) => new Promise(resolve => {
   if (!toolOk(exe)) return resolve(-1);
   streamProc(id, spawn(exe, args, { windowsHide: true }), resolve);
@@ -111,8 +124,20 @@ let serialTarget = '';
 let bleCallback = null;
 ipcMain.handle('ble:choose', (_e, id) => { bleCallback?.(id || ''); bleCallback = null; });
 
-// Nombres de Windows para cada COM: así se marcan los Bluetooth (BTHENUM) y los que no son placas.
-ipcMain.handle('ports:names', () => new Promise(resolve => {
+// Nombre de cada puerto: así se marcan los Bluetooth y los que no son placas.
+ipcMain.handle('ports:names', () => (WIN ? winPortNames() : linuxPortNames()));
+// Linux: /dev/serial/by-id tiene enlaces con el fabricante y modelo (usb-Silicon_Labs_CP2102…-if00-port0).
+async function linuxPortNames() {
+  const map = {};
+  const dir = '/dev/serial/by-id';
+  for (const n of await fs.readdir(dir).catch(() => [])) {
+    const dev = path.resolve(dir, await fs.readlink(path.join(dir, n)).catch(() => ''));
+    map[dev] = { name: n.replace(/^usb-/, '').replace(/(_[0-9A-Fa-f]{6,})?-if\d+(-port\d+)?$/, '').replace(/_/g, ' '), bt: false };
+  }
+  for (const n of await fs.readdir('/dev').catch(() => [])) if (/^rfcomm\d+$/.test(n)) map['/dev/' + n] = { name: 'Bluetooth', bt: true };
+  return map;
+}
+function winPortNames() { return new Promise(resolve => {
   const ps = "Get-CimInstance Win32_PnPEntity -Filter \"PNPClass='Ports'\" | Select-Object Name,DeviceID | ConvertTo-Json -Compress";
   const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
   let out = '';
@@ -131,20 +156,21 @@ ipcMain.handle('ports:names', () => new Promise(resolve => {
     } catch { /* sin datos */ }
     resolve(map);
   });
-}));
-// Avisa al renderer cuando aparece o desaparece un COM (el registro de Windows se lee en milisegundos).
+}); }
+// Avisa al renderer cuando aparece o desaparece un puerto: en Windows se lee el registro, en Linux /dev.
 let lastComs = null;
+function portsSeen(coms) {
+  if (lastComs !== null && coms !== lastComs) send('ports:changed');
+  lastComs = coms;
+}
 setInterval(() => {
   if (!win || win.isDestroyed()) return;
+  if (!WIN) return fs.readdir('/dev').then(n => portsSeen(n.filter(f => /^(tty(USB|ACM)|rfcomm)\d+$/.test(f)).sort().join(',')), () => {});
   const p = spawn('reg', ['query', 'HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM'], { windowsHide: true });
   let out = '';
   p.stdout.on('data', d => (out += d));
   p.on('error', () => {});
-  p.on('close', () => {
-    const coms = (out.match(/COM\d+/g) || []).sort().join(',');
-    if (lastComs !== null && coms !== lastComs) send('ports:changed');
-    lastComs = coms;
-  });
+  p.on('close', () => portsSeen((out.match(/COM\d+/g) || []).sort().join(',')));
 }, 2000);
 ipcMain.handle('mon:target', (_e, port) => { serialTarget = port; });
 // Reabrir el monitor tras cargar: Chromium pide un gesto del usuario para requestPort().

@@ -38,3 +38,8 @@ test('OTA clave mala', () => {
 test('OTA sin respuesta', () => {
   assert.match(first('Sending invitation to 192.168.1.50 \n[ERROR]: No response from the ESP').title, /no respondió/);
 });
+
+test('linux: permiso del puerto -> grupo dialout', () => {
+  assert.match(first("could not open port /dev/ttyUSB0: [Errno 13] Permission denied: '/dev/ttyUSB0'").fix, /dialout/);
+  assert.match(first("Permission denied: '/dev/ttyACM0' Failed to open serial port.").fix, /dialout/);
+});

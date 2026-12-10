@@ -1,4 +1,4 @@
-# Corre las pruebas en Windows y Linux en cada push y pull request.
+# Corre las pruebas y abre la app de verdad en Windows y Linux en cada push y pull request.
 name: Pruebas
 on:
   push:
@@ -14,14 +14,24 @@ jobs:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1' # las pruebas no abren la app
       - name: Revisar sintaxis
         run: node -e "for (const f of ['main.js','preload.js',...require('fs').readdirSync('renderer').filter(n=>n.endsWith('.js')).map(n=>'renderer/'+n)]) require('child_process').execFileSync(process.execPath,['--check',f],{stdio:'inherit'})"
       - run: npm test
+      - name: Abrir la app (Windows)
+        if: runner.os == 'Windows'
+        run: npm run smoke
+      - name: Abrir la app (Linux, pantalla virtual)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captura-${{ matrix.os }}
+          path: smoke.png
+          if-no-files-found: ignore

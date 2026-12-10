@@ -1,16 +1,19 @@
 {
   "name": "esp32studio",
-  "version": "5.2.0",
+  "version": "5.3.0",
   "description": "Editor y cargador para placas ESP32 sobre arduino-cli, con buscador de librerias compatibles.",
   "main": "main.js",
   "author": "Luchotekk.Company",
+  "homepage": "https://github.com/luistech27/esp32studio",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
     "test": "node --test test/*.test.js",
     "check-libs": "node test/check-recommended.js",
     "capturas": "node scripts/capturas.js",
-    "dist": "node scripts/copy-cli.js && electron-builder --win nsis"
+    "smoke": "node scripts/smoke.js",
+    "dist": "node scripts/copy-cli.js && electron-builder --win nsis",
+    "dist:linux": "node scripts/copy-cli.js && electron-builder --linux AppImage deb"
   },
   "build": {
     "appId": "com.luchotekk.esp32studio",
@@ -20,8 +23,17 @@
       "main.js", "preload.js", "renderer/**", "LICENSE", "THIRD_PARTY_NOTICES.txt",
       "!node_modules/monaco-editor/{esm,dev,min-maps}/**"
     ],
-    "extraResources": [{ "from": "vendor/arduino-cli.exe", "to": "arduino-cli.exe" }, "THIRD_PARTY_NOTICES.txt"],
-    "win": { "icon": "build/icon.png", "target": "nsis" },
+    "extraResources": ["THIRD_PARTY_NOTICES.txt"],
+    "win": {
+      "icon": "build/icon.png", "target": "nsis",
+      "extraResources": [{ "from": "vendor/arduino-cli.exe", "to": "arduino-cli.exe" }]
+    },
+    "linux": {
+      "icon": "build/icon.png", "target": ["AppImage", "deb"], "category": "Development",
+      "maintainer": "Luchotekk.Company", "synopsis": "Editor y cargador para placas ESP32",
+      "artifactName": "Esp32Studio-${version}-${arch}.${ext}",
+      "extraResources": [{ "from": "vendor/arduino-cli", "to": "arduino-cli" }]
+    },
     "nsis": {
       "oneClick": false,
       "perMachine": false,

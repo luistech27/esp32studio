@@ -1,6 +1,6 @@
 /* global api, $, el, store, Pins, Crash, Flash, BOARDS, board, fqbn, sketch, models, editor, openFile, log, showBottom,
    updateStatus, refreshInstalled, installedNames, run, banner, busy, monOn, stopMonitor, isNet, buildPathFor, buildProps, streamId, streamBuf,
-   monaco, setCount, scanIncludes */
+   monaco, setCount, scanIncludes, EXE */
 // v4: mapa de pines, decodificador de fallos, subir archivos LittleFS y esp32studio.json. Va después de app.js.
 const V4 = (() => {
   const allModels = () => [...models.values()];
@@ -148,7 +148,7 @@ const V4 = (() => {
     const elf = `${await buildPathFor()}/${sketch.name}.ino.elf`;
     if (!(await api.exists(elf))) return diagBox('💥 ' + crash.title, crash.fix + ' Para ver la línea exacta, compila (Verificar) con la misma placa y opciones que cargaste.');
     const prop = await buildProps();
-    const r = await api.toolExec(prop('compiler.path') + prop('compiler.prefix') + 'addr2line.exe', ['-pfiaC', '-e', elf, ...crash.addrs]);
+    const r = await api.toolExec(prop('compiler.path') + prop('compiler.prefix') + 'addr2line' + EXE, ['-pfiaC', '-e', elf, ...crash.addrs]);
     const names = new Set(allModels().map(e => e.name.toLowerCase()));
     const frames = Crash.frames(r.out, sketch.dir).map(f => ({ ...f, mine: f.mine || (/\/sketch\//i.test(f.file) && names.has(f.file.split('/').pop().toLowerCase())) }));
     const body = diagBox('💥 ' + crash.title, crash.fix);
@@ -207,7 +207,7 @@ const V4 = (() => {
     const was = monOn;
     if (monOn) await stopMonitor();
     const t0 = Date.now();
-    let { code } = await runTool(`mklittlefs (${kb(size)} en ${kb(part.size)})`, prop('runtime.tools.mklittlefs.path') + '/mklittlefs.exe',
+    let { code } = await runTool(`mklittlefs (${kb(size)} en ${kb(part.size)})`, prop('runtime.tools.mklittlefs.path') + '/mklittlefs' + EXE,
       ['-c', sketch.dir + '/data', '-p', '256', '-b', '4096', '-s', String(part.size), img]);
     if (code === 0) {
       const off = '0x' + part.offset.toString(16);
