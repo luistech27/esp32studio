@@ -144,3 +144,10 @@ button.warnb { border-color: #fbbf24; color: #fde68a; }
 .mem.err { color: var(--err); }
 .mon-filter { width: 170px; flex: none !important; }
 #board { max-width: 240px; }
+/* Fichas de componentes */
+.ficha { margin-top: 6px; }
+.ficha summary { cursor: pointer; color: var(--cyan); }
+.ficha table.pins { margin: 6px 0; }
+.ficha table.pins td:first-child { color: var(--text); font-weight: 600; }
+.ficha .warn-line { color: var(--warn); font-size: 12px; }
+.ficha button { margin-top: 4px; }

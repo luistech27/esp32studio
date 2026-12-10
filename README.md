@@ -37,6 +37,13 @@ Hecho por **Luchotekk.Company**.
 
 No necesitas Arduino IDE ni arduino-cli: el instalador ya lo trae.
 
+## Novedades v5.5: fichas de componentes
+
+- **15 fichas** en la pestaña *Módulos* (DHT22, DS18B20, OLED, LCD I2C, NeoPixel, servo, MPU6050, BME280, HC-SR04, relé, PIR, RTC, HX711, INA219, VL53L0X): voltaje, **cómo conectarlo a tu placa** (con sus pines reales: GPIO, D o GP), avisos y el botón **Crear ejemplo**.
+- Los avisos de 5 V (divisor para el ECHO del HC-SR04, relés que no conmutan con 3.3 V…) solo salen en placas de 3.3 V (ESP32 y Pico).
+- Las librerías cambian según la placa: el servo usa *ESP32Servo* en ESP32, *Servo* en Arduino y la incluida en el Pico.
+- La CI compila los 15 ejemplos para Arduino UNO, Raspberry Pi Pico y ESP32-C6.
+
 ## Novedades v5.4: más placas
 
 - **Arduino UNO, Nano (bootloader nuevo y viejo), Mega 2560 y Raspberry Pi Pico**, además de los ESP32. El soporte de cada familia se instala solo la primera vez que eliges una de sus placas.

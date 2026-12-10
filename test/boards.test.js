@@ -29,3 +29,24 @@ test('errores de carga AVR y Pico', () => {
   assert.equal(r[0].action.value, 'nano-old');
   assert.equal(explain('No drive to deploy.')[0].only, 'rp2040');
 });
+
+test('fichas: cada una existe en Módulos y no deja marcadores sin cambiar', () => {
+  const Components = require('../renderer/components.js');
+  const recommended = require('../renderer/recommended.json');
+  for (const f of Components.FICHAS) {
+    assert.ok(recommended.some(m => m.module === f.module), f.module);
+    for (const b of Boards.BOARDS) {
+      const r = Components.forBoard(f, b.id, []);
+      assert.ok(!/\{[A-Z0-9]+\}/.test(r.code + JSON.stringify(r.wiring)), `${f.module} en ${b.id}`);
+    }
+  }
+  const hc = Components.forBoard(Components.find('Ultrasónico HC-SR04'), 'esp32c6', []);
+  assert.deepEqual(hc.wiring.slice(2), [['TRIG', 'GPIO18'], ['ECHO', 'GPIO19']]);
+  assert.ok(hc.warn.some(w => /divisor/.test(w)));
+  assert.ok(!Components.forBoard(Components.find('Ultrasónico HC-SR04'), 'uno', []).warn.some(w => /divisor/.test(w)));
+  assert.deepEqual(Components.forBoard(Components.find('Servomotor'), 'uno', ['ESP32Servo']).libs, ['Servo']);
+  const ds = Components.forBoard(Components.find('DS18B20 (temperatura, sonda)'), 'esp32c6', ['DallasTemperature', 'OneWire']);
+  assert.deepEqual(ds.libs, ['OneWireNg']);
+  assert.match(ds.code, /bus\(18, false\)/);
+  assert.match(Components.forBoard(Components.find('DS18B20 (temperatura, sonda)'), 'uno').code, /OneWire bus\(2\)/);
+});

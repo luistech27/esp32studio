@@ -1,4 +1,4 @@
-/* global monaco, Errors, api, Boards */
+/* global monaco, Errors, api, Boards, Components */
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => localStorage.getItem(k) ?? d, set: (k, v) => localStorage.setItem(k, v) };
 
@@ -176,6 +176,7 @@ function onBoardChange() {
   updateStatus();
   window.V4?.renderPins();
   renderTemplates();
+  renderRec(); // las fichas muestran los pines de la placa
   checkCore();
 }
 function setBoard(id, why) {
@@ -555,10 +556,36 @@ function renderRec() {
     const hay = (m.module + ' ' + m.libs.join(' ') + ' ' + m.headers.join(' ')).toLowerCase();
     if (q && !hay.includes(q)) continue;
     const c = el('div', 'card');
-    c.append(el('h4', null, m.module));
-    if (!m.libs.length) c.append(el('p', null, 'No necesita librería.'));
-    m.libs.forEach(n => c.append(libLine(n)));
-    if (m.note) c.append(el('p', 'note', m.note));
+    const h = el('h4', null, m.module);
+    c.append(h);
+    const raw = Components.find(m.module);
+    const f = raw && Components.forBoard(raw, board().id, m.libs);
+    const libs = f ? f.libs : m.libs;
+    if (!libs.length) c.append(el('p', null, f?.libs !== m.libs && m.libs.length ? `En ${board().name} no necesita instalar librería.` : 'No necesita librería.'));
+    libs.forEach(n => c.append(libLine(n)));
+    if (m.note && board().family === 'esp32') c.append(el('p', 'note', m.note)); // las notas actuales hablan del ESP32
+    if (f) {
+      h.append(el('span', 'badge info', 'Ficha'));
+      const det = document.createElement('details');
+      det.className = 'ficha';
+      det.append(el('summary', null, `Cómo conectarlo a ${board().name}`));
+      det.append(el('p', null, `Alimentación: ${f.volt} · ${f.bus}`));
+      const t = el('table', 'pins');
+      const head = el('tr');
+      head.append(el('th', null, 'Módulo'), el('th', null, board().name));
+      t.append(head);
+      for (const [a, b] of f.wiring) { const tr = el('tr'); tr.append(el('td', null, a), el('td', null, b)); t.append(tr); }
+      det.append(t);
+      f.warn.forEach(w => det.append(el('p', 'warn-line', '⚠ ' + w)));
+      const btn = el('button', 'primary', 'Crear ejemplo');
+      btn.title = 'Crea un sketch nuevo con este ejemplo, ya con los pines de tu placa';
+      btn.onclick = async () => {
+        const s = await api.fromTemplate({ 'main.ino': f.code });
+        if (s) setSketch(s);
+      };
+      det.append(btn);
+      c.append(det);
+    }
     list.append(c);
   }
   if (!list.children.length) list.append(el('p', 'hint', 'Ningún módulo coincide. Prueba en la pestaña Buscar.'));
