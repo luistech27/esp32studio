@@ -1,6 +1,6 @@
 /* global api, $, el, store, Pins, Crash, Flash, BOARDS, board, fqbn, sketch, models, editor, openFile, log, showBottom,
    updateStatus, refreshInstalled, installedNames, run, banner, busy, monOn, stopMonitor, isNet, buildPathFor, buildProps, streamId, streamBuf,
-   monaco, setCount, scanIncludes, EXE */
+   monaco, setCount, scanIncludes, EXE, Boards, onBoardChange */
 // v4: mapa de pines, decodificador de fallos, subir archivos LittleFS y esp32studio.json. Va después de app.js.
 const V4 = (() => {
   const allModels = () => [...models.values()];
@@ -71,10 +71,10 @@ const V4 = (() => {
     issues.forEach(f => box.append(issueRow(f)));
     const used = new Set(issues.map(f => f.gpio));
     const t = $('pinTable');
-    t.innerHTML = '<tr><th>GPIO</th><th>Usos</th><th>Aviso</th></tr>';
+    t.innerHTML = '<tr><th>Pin</th><th>Usos</th><th>Aviso</th></tr>';
     for (const p of Pins.table(board().id)) {
       const tr = el('tr', used.has(p.gpio) ? 'used' : '');
-      tr.append(el('td', null, String(p.gpio)), el('td', null, p.tags.join(' · ')));
+      tr.append(el('td', null, p.label), el('td', null, p.tags.join(' · ')));
       const td = el('td');
       if (p.risk) td.append(el('span', 'badge ' + (p.risk === 'danger' ? 'err' : 'warn'), p.risk === 'danger' ? 'peligro' : 'ojo'), ' ' + p.note);
       tr.append(td);
@@ -100,27 +100,28 @@ const V4 = (() => {
       const L = x.library;
       if (L.location === 'user' && (L.provides_includes || []).some(h => includes.has(h))) libs[L.name] = L.version;
     }
-    const core = (await api.cliJson(['core', 'list'])).data?.platforms?.find(p => p.id === 'esp32:esp32')?.installed_version;
+    const core = (await api.cliJson(['core', 'list'])).data?.platforms?.find(p => p.id === Boards.familyOf(board()).core)?.installed_version;
     const cdc = board().nativeUsb ? $('cdc').checked : undefined;
     await api.writeProject(sketch.dir, { board: board().id, partition: $('partition').value, cdc, core, libs });
   }
   // Al abrir: aplica placa y opciones guardadas y ofrece instalar las librerías en su versión.
   async function sketchOpened(s) {
-    $('btnFs').hidden = !s.hasData;
+    $('btnFs').hidden = !s.hasData || !board().fs; // LittleFS por USB: solo ESP32
     clearCrash();
     renderPins();
     scanIncludes(); // llena el contador de librerías que faltan en "Proyecto"
     const p = s.project;
     if (!p) return;
-    if (BOARDS.some(b => b.id === p.board)) { $('board').value = p.board; store.set('board', p.board); }
+    if (BOARDS.some(b => b.id === p.board) && p.board !== board().id) { $('board').value = p.board; onBoardChange(); }
     if ([...$('partition').options].some(o => o.value === p.partition)) { $('partition').value = p.partition; store.set('partition', p.partition); }
     if (typeof p.cdc === 'boolean') $('cdc').checked = p.cdc;
     updateStatus();
     renderPins();
     await refreshInstalled();
     const missing = Object.entries(p.libs || {}).filter(([n, v]) => installedNames.get(n) !== v);
-    const core = (await api.cliJson(['core', 'list'])).data?.platforms?.find(x => x.id === 'esp32:esp32')?.installed_version;
-    const coreNote = p.core && core && p.core !== core ? ` El proyecto se hizo con el núcleo ESP32 ${p.core} y tienes ${core}.` : '';
+    const fam = Boards.familyOf(board());
+    const core = (await api.cliJson(['core', 'list'])).data?.platforms?.find(x => x.id === fam.core)?.installed_version;
+    const coreNote = p.core && core && p.core !== core ? ` El proyecto se hizo con el núcleo ${fam.name} ${p.core} y tienes ${core}.` : '';
     if (!missing.length) { if (coreNote) banner(coreNote.trim(), 'Entendido', () => ($('banner').hidden = true)); return; }
     const list = missing.map(([n, v]) => `${n} ${v}` + (installedNames.has(n) ? ` (tienes ${installedNames.get(n)})` : '')).join(', ');
     banner(`Este proyecto usa: <b></b>.${coreNote}`, 'Instalar esas versiones', async () => {

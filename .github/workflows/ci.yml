@@ -35,3 +35,28 @@ jobs:
           name: captura-${{ matrix.os }}
           path: smoke.png
           if-no-files-found: ignore
+
+  # Compila las plantillas para todas las familias de placas (no hace falta hardware para esto).
+  plantillas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: 1.5.1
+      - uses: actions/cache@v4
+        with:
+          path: ~/.arduino15
+          key: nucleos-${{ hashFiles('renderer/boards.js') }}
+      - name: Instalar núcleos ESP32, AVR y Pico
+        run: |
+          URLS=https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json,https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+          arduino-cli core update-index --additional-urls "$URLS"
+          arduino-cli core install arduino:avr rp2040:rp2040 esp32:esp32 --additional-urls "$URLS"
+      - name: Compilar plantillas
+        env:
+          ONLY: blink,analog-plot # las de WiFi/BLE necesitan librerías y tardan; se prueban en local
+        run: node test/compile-templates.js arduino:avr:uno arduino:avr:nano:cpu=atmega328old arduino:avr:mega:cpu=atmega2560 rp2040:rp2040:rpipico esp32:esp32:esp32 esp32:esp32:esp32c6

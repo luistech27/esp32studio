@@ -12,7 +12,8 @@ const EXE = WIN ? '.exe' : '';
 const BUNDLED_CLI = path.join(process.resourcesPath || '', 'arduino-cli' + EXE);
 const CLI = app.isPackaged && require('node:fs').existsSync(BUNDLED_CLI) ? BUNDLED_CLI : 'arduino-cli';
 const REPO = 'luistech27/esp32studio';
-const ESP32_URL = 'https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json';
+// Índices de núcleos que no vienen en arduino-cli: ESP32 (Espressif) y Raspberry Pi Pico (Earle Philhower).
+const ESP32_URL = 'https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json,https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json';
 const SKETCH_EXT = ['.ino', '.h', '.hpp', '.cpp', '.c'];
 
 // AppImage no instala el ayudante del sandbox de Chromium y Ubuntu 23.10+ bloquea el otro método:
@@ -116,6 +117,48 @@ ipcMain.handle('tool:exec', (_e, exe, args) => new Promise(resolve => {
   p.on('error', e => resolve({ code: -1, out: e.message }));
   p.on('close', code => resolve({ code, out }));
 }));
+// Detectar placa: corre una herramienta con tiempo límite y devuelve { code, out }.
+function runFor(exe, args, ms) {
+  return new Promise(resolve => {
+    const p = spawn(exe, args, { windowsHide: true });
+    let out = '';
+    p.stdout.on('data', d => (out += d));
+    p.stderr.on('data', d => (out += d));
+    const t = setTimeout(() => p.kill(), ms);
+    p.on('error', e => { clearTimeout(t); resolve({ code: -1, out: e.message }); });
+    p.on('close', code => { clearTimeout(t); resolve({ code, out }); });
+  });
+}
+// La versión más nueva de una herramienta instalada por arduino-cli (packages/<pkg>/tools/<tool>/<versión>/).
+async function newestTool(pkg, tool) {
+  const dir = path.join(PKG, pkg, 'tools', tool);
+  const vers = (await fs.readdir(dir).catch(() => [])).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  return vers.length ? { dir: path.join(dir, vers.at(-1)), version: vers.at(-1) } : null;
+}
+ipcMain.handle('board:probe', async (_e, port, currentId) => {
+  if (typeof port !== 'string' || !/^(COM\d+|\/dev\/[\w.-]+)$/.test(port)) return { detail: 'Puerto no válido.' };
+  const Boards = require('./renderer/boards.js');
+  const esptool = await newestTool('esp32', 'esptool_py');
+  if (esptool) {
+    const cmd = esptool.version.startsWith('4') ? 'chip_id' : 'chip-id';
+    const r = await runFor(path.join(esptool.dir, 'esptool' + EXE), ['--port', port, '--connect-attempts', '2', cmd], 20000);
+    const id = Boards.fromChip(r.out);
+    if (id) return { board: id, detail: /Chip (?:is|type:)\s*([^\r\n]+)/i.exec(r.out)[1].trim() };
+  }
+  const avr = await newestTool('arduino', 'avrdude');
+  if (!avr) return { detail: esptool ? 'No es un ESP32. Para probar si es un Arduino, instala primero el soporte "Arduino (UNO, Nano, Mega)" eligiendo esa placa.' : 'Instala primero el soporte de placas (elige la placa en la lista).' };
+  const conf = path.join(avr.dir, 'etc', 'avrdude.conf');
+  const tries = [
+    ['atmega328p', 'arduino', '115200', currentId === 'uno' ? 'uno' : 'nano', 'ATmega328P, bootloader nuevo'],
+    ['atmega328p', 'arduino', '57600', 'nano-old', 'ATmega328P, bootloader viejo'],
+    ['atmega2560', 'wiring', '115200', 'mega', 'ATmega2560'],
+  ];
+  for (const [part, prog, baud, id, detail] of tries) {
+    const r = await runFor(path.join(avr.dir, 'bin', 'avrdude' + EXE), ['-C', conf, '-p', part, '-c', prog, '-P', port, '-b', baud, '-D', '-n', '-q'], 8000);
+    if (r.code === 0) return { board: id, detail };
+  }
+  return { detail: 'No respondió como ESP32 ni como Arduino AVR.' };
+});
 ipcMain.handle('cli:kill', (_e, id) => procs.get(id)?.kill());
 
 // Monitor serie con Web Serial de Chromium: el renderer pide un puerto y aquí elegimos el COM indicado.

@@ -53,6 +53,50 @@ inline NetSerialClass NetSerial;
 
   const TEMPLATES = [
     {
+      id: 'blink', name: 'Parpadeo (Blink)', any: true,
+      desc: 'El primer programa: prende y apaga el LED de la placa cada medio segundo. Sirve para probar que la carga funciona.',
+      libs: [],
+      files: {
+        'main.ino': `// En el ESP32-C6 y S3 el LED es RGB: LED_BUILTIN también funciona.
+#ifndef LED_BUILTIN
+#define LED_BUILTIN 2  // ESP32 de 30 pines: LED azul en GPIO2
+#endif
+
+void setup() {
+  pinMode(LED_BUILTIN, OUTPUT);
+}
+
+void loop() {
+  digitalWrite(LED_BUILTIN, HIGH);
+  delay(500);
+  digitalWrite(LED_BUILTIN, LOW);
+  delay(500);
+}
+`,
+      },
+    },
+    {
+      id: 'analog-plot', name: 'Leer un sensor y graficarlo', any: true,
+      desc: 'Lee un pin analógico (potenciómetro, LDR, sensor de humedad…) y lo manda al monitor. Ábrelo en la pestaña Gráfica.',
+      libs: [],
+      files: {
+        'main.ino': `// Cambia el pin si usas otro: A0 existe en UNO, Nano, Mega, Pico y ESP32.
+const int SENSOR = A0;
+
+void setup() {
+  Serial.begin(115200);
+}
+
+void loop() {
+  int valor = analogRead(SENSOR);
+  Serial.print("Sensor: ");
+  Serial.println(valor);  // "Nombre: valor" se dibuja en la pestaña Gráfica
+  delay(100);
+}
+`,
+      },
+    },
+    {
       id: 'ota', name: 'OTA + Monitor por WiFi',
       desc: 'Empieza aquí: después de cargarla una vez por USB, cargas y ves el monitor sin cable.',
       libs: [],

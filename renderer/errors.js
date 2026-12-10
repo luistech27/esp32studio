@@ -1,12 +1,32 @@
 // Traduce la salida de arduino-cli / esptool / monitor a consejos en español.
-// action: { type: 'partition' | 'search', value } -> la UI muestra un botón.
+// action: { type: 'partition' | 'search' | 'board', value } -> la UI muestra un botón.
+// only: familia de placas a la que aplica el consejo (esp32, avr, rp2040); sin only, a todas.
 (function (root) {
   const RULES = [
+    {
+      re: /stk500_getsync|stk500_recv|not in sync|programmer is not responding/i,
+      only: 'avr',
+      title: 'La placa no respondió al cargar',
+      fix: 'Revisa que el puerto sea el de la placa. Si es un Arduino Nano chino (chip CH340), casi siempre usa el bootloader viejo: prueba con "Arduino Nano (bootloader viejo)".',
+      action: () => ({ type: 'board', value: 'nano-old', label: 'Probar Nano (bootloader viejo)' }),
+    },
+    {
+      re: /No drive to deploy|RPI-RP2|Unable to build drive list|No accessible RP-series devices|picotool/i,
+      only: 'rp2040',
+      title: 'El Pico no entró en modo carga',
+      fix: 'Desconecta el Pico, mantén apretado el botón BOOTSEL y vuelve a conectarlo (aparece como disco RPI-RP2). Suelta el botón y carga de nuevo.',
+    },
     {
       re: /Sketch too big|text section exceeds available space|section `\.\w+' will not fit/i,
       title: 'El programa no cabe en la partición',
       fix: 'Cambia el esquema de particiones a "Huge APP" (3 MB, sin OTA) y vuelve a compilar.',
       action: () => ({ type: 'partition', value: 'huge_app', label: 'Usar Huge APP' }),
+    },
+    {
+      re: /Sketch too big|text section exceeds available space|will not fit in region/i,
+      only: 'avr',
+      title: 'El programa no cabe en la memoria de la placa',
+      fix: 'El UNO y el Nano tienen 32 KB (el Mega, 256 KB). Quita librerías que no uses, pon los textos fijos con F("texto") en Serial.print y evita String grandes.',
     },
     {
       re: /This chip is (ESP32[\w-]*),? not (ESP32[\w-]*)/i,
@@ -77,7 +97,7 @@
       const m = text.match(r.re);
       if (!m) continue;
       const v = f => (typeof f === 'function' ? f(m) : f);
-      out.push({ title: v(r.title), fix: v(r.fix), action: r.action ? r.action(m) : null });
+      out.push({ title: v(r.title), fix: v(r.fix), action: r.action ? r.action(m) : null, only: r.only });
     }
     return out;
   }

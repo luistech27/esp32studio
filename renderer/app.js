@@ -1,13 +1,8 @@
-/* global monaco, Errors, api */
+/* global monaco, Errors, api, Boards */
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => localStorage.getItem(k) ?? d, set: (k, v) => localStorage.setItem(k, v) };
 
-const BOARDS = [
-  { id: 'esp32', name: 'ESP32 (30 pines)', fqbn: 'esp32:esp32:esp32', nativeUsb: false },
-  { id: 'esp32s3', name: 'ESP32-S3', fqbn: 'esp32:esp32:esp32s3', nativeUsb: true },
-  { id: 'esp32c3', name: 'ESP32-C3 Mini', fqbn: 'esp32:esp32:esp32c3', nativeUsb: true },
-  { id: 'esp32c6', name: 'ESP32-C6', fqbn: 'esp32:esp32:esp32c6', nativeUsb: true },
-];
+const BOARDS = Boards.BOARDS;
 const EXE = api.platform === 'win32' ? '.exe' : ''; // herramientas del núcleo
 const USB_CHIPS = { '303A': 'USB nativo ESP32', '1A86': 'CH340', '10C4': 'CP210x', '0403': 'FTDI' };
 const SYSTEM_HEADERS = /^(Arduino|stdio|stdlib|string|math|stdint|stdbool|stddef|time|ctype|limits|assert|algorithm|vector|map|string|functional|memory|cstring|cstdlib|cmath|pgmspace|sdkconfig)\.h$|\/|^(esp_|freertos|driver|soc|hal|nvs|lwip|mbedtls|rom)/i;
@@ -73,7 +68,9 @@ function banner(html, btnText, onClick) {
 function showDiag(text) {
   const d = $('diag');
   d.innerHTML = '';
-  for (const r of Errors.explain(text)) {
+  const b = board();
+  // Consejos que solo aplican a otra familia (p. ej. cambiar la partición en un Arduino UNO) no se muestran.
+  for (const r of Errors.explain(text).filter(r => !r.only || r.only === b.family).filter(r => r.action?.type !== 'partition' || b.partitions)) {
     const el = document.createElement('div');
     el.className = 'diag';
     el.innerHTML = '<div><b></b><span></span></div>';
@@ -91,6 +88,7 @@ function showDiag(text) {
 function doAction(a) {
   if (a.type === 'partition') { $('partition').value = a.value; store.set('partition', a.value); updateStatus(); compile(false); }
   if (a.type === 'search') findHeader(a.value);
+  if (a.type === 'board') setBoard(a.value, 'por el error de carga');
 }
 
 // ---------- Placa / puerto ----------
@@ -98,13 +96,16 @@ function board() { return BOARDS.find(b => b.id === $('board').value) || BOARDS[
 function fqbn() {
   const b = board();
   const opts = [];
-  if ($('partition').value !== 'default') opts.push('PartitionScheme=' + $('partition').value);
+  if (b.partitions && $('partition').value !== 'default') opts.push('PartitionScheme=' + $('partition').value);
   if (b.nativeUsb && $('cdc').checked) opts.push('CDCOnBoot=cdc');
-  return b.fqbn + (opts.length ? ':' + opts.join(',') : '');
+  if (!opts.length) return b.fqbn;
+  return b.fqbn + (b.fqbn.split(':').length > 3 ? ',' : ':') + opts.join(','); // el Nano ya trae cpu=…
 }
 function updateStatus() {
   const b = board();
   $('cdcWrap').hidden = !b.nativeUsb;
+  $('partition').closest('label').hidden = !b.partitions;
+  $('onlyEspText').textContent = 'Solo compatibles con ' + famShort();
   $('stBoard').textContent = `${b.name} · ${$('port').value || 'sin puerto'} · ${fqbn()}`;
   // Sin puerto: el selector se marca y Cargar se apaga y dice qué falta.
   const none = !$('port').value || $('port').value === '__ip';
@@ -120,6 +121,7 @@ function setCount(name, n) {
 async function refreshPorts() {
   const [r, names] = await Promise.all([api.cliJson(['board', 'list', '--discovery-timeout', '3s']), api.portNames()]); // la red (mDNS) tarda más que USB
   if (r.error === 'NO_CLI') return noCli();
+  portMatches = Object.fromEntries((r.data?.detected_ports || []).map(p => [p.port.address, p.matching_boards]));
   ports = (r.data?.detected_ports || []).map(p => p.port).filter(p => p.protocol === 'serial' || p.protocol === 'network');
   for (const ip of manualIps) if (!ports.some(p => p.address === ip)) ports.push({ address: ip, protocol: 'network', properties: {} });
   const sel = $('port');
@@ -149,9 +151,18 @@ async function refreshPorts() {
 let portsPending = false;
 api.onPortsChanged(() => { if (busy) portsPending = true; else refreshPorts(); });
 function isNet() { return $('port').selectedOptions[0]?.dataset.net === '1'; }
+let portMatches = {};
+let lastDetected = '';
 function onPortChange(ev) {
   $('ipInput').hidden = $('port').value !== '__ip';
   if ($('port').value === '__ip') return $('ipInput').focus();
+  // Si el USB dice qué placa es (UNO, Mega y Pico originales), se elige sola; una vez por puerto.
+  const opt = $('port').selectedOptions[0];
+  const found = opt?.value && Boards.fromUsb(portMatches[opt.value], opt.dataset.vid, ports.find(p => p.address === opt.value)?.properties?.pid);
+  if (found && found !== board().id && lastDetected !== opt.value + found) {
+    lastDetected = opt.value + found;
+    setBoard(found, `en ${opt.value} (por su USB)`);
+  }
   // Si la placa se desconectó un momento no se olvida su puerto; solo se guarda vacío si lo eliges tú.
   if ($('port').value || ev) store.set('port', $('port').value);
   const vid = $('port').selectedOptions[0]?.dataset.vid;
@@ -160,21 +171,60 @@ function onPortChange(ev) {
   updateStatus();
 }
 
-// ---------- Núcleo ESP32 ----------
+function onBoardChange() {
+  store.set('board', $('board').value);
+  updateStatus();
+  window.V4?.renderPins();
+  renderTemplates();
+  checkCore();
+}
+function setBoard(id, why) {
+  if (!Boards.byId(id) || id === board().id) return;
+  $('board').value = id;
+  log(`\n🔍 Placa detectada ${why}: ${board().name}\n`, 'ok-line');
+  onBoardChange();
+}
+// Pregunta a la placa qué es: esptool (cualquier ESP32, aunque tenga CH340) y si no, avrdude (Nano/UNO/Mega).
+async function detectBoard() {
+  const port = $('port').value;
+  if (!port || port === '__ip' || isNet()) { $('port').focus(); return log('Elige primero el puerto USB de la placa.\n', 'err-line'); }
+  if (busy) return;
+  busy = true;
+  $('btnDetect').disabled = true;
+  showBottom('out');
+  log(`\n🔍 Detectando la placa en ${port} (se reinicia un momento)…\n`, 'ok-line');
+  if (monOn) await stopMonitor();
+  const r = await api.probeBoard(port, board().id);
+  busy = false;
+  $('btnDetect').disabled = false;
+  if (r.board && Boards.byId(r.board)) {
+    if (r.board === board().id) log(`✔ Es ${board().name} (${r.detail}), la que ya tenías elegida.\n`, 'ok-line');
+    else setBoard(r.board, `en ${port} (${r.detail})`);
+  } else log(`No pude reconocerla. ${r.detail || ''} Si es un Pico, desconéctalo y conéctalo con BOOTSEL apretado. Si no, elige la placa en la lista.\n`, 'err-line');
+}
+
+// ---------- Núcleo de la placa (ESP32, AVR o Pico) ----------
+let coreBanner = false;
 async function checkCore() {
+  const fam = Boards.familyOf(board());
+  $('stCore').textContent = '';
   const r = await api.cliJson(['core', 'list']);
   if (r.error === 'NO_CLI') return noCli();
-  const esp = (r.data?.platforms || []).find(p => p.id === 'esp32:esp32');
-  if (esp) {
-    $('stCore').textContent = 'Núcleo ESP32 ' + (esp.installed_version || '');
+  if (fam !== Boards.familyOf(board())) return; // cambiaron de placa mientras tanto
+  const core = (r.data?.platforms || []).find(p => p.id === fam.core);
+  if (coreBanner) { $('banner').hidden = true; coreBanner = false; }
+  if (core) {
+    $('stCore').textContent = `Núcleo ${fam.name.replace(/ \(.*/, '')} ${core.installed_version || ''}`;
     return;
   }
-  $('stCore').textContent = 'Núcleo ESP32 no instalado';
-  banner('Falta el soporte de placas ESP32 (unos 500 MB, solo una vez).', 'Instalar soporte ESP32', async () => {
+  $('stCore').textContent = `Núcleo ${fam.name.replace(/ \(.*/, '')} no instalado`;
+  coreBanner = true;
+  banner(`Falta el soporte de placas <b>${fam.name}</b> (${fam.size}, solo una vez).`, 'Instalar soporte', async () => {
     $('banner').hidden = true;
+    coreBanner = false;
     await run(['core', 'update-index']);
-    const { code } = await run(['core', 'install', 'esp32:esp32']);
-    log(code === 0 ? '\n✔ Soporte ESP32 instalado\n' : '\n✖ No se pudo instalar\n', code === 0 ? 'ok-line' : 'err-line');
+    const { code } = await run(['core', 'install', fam.core]);
+    log(code === 0 ? `\n✔ Soporte ${fam.name} instalado\n` : '\n✖ No se pudo instalar\n', code === 0 ? 'ok-line' : 'err-line');
     checkCore();
   });
 }
@@ -464,7 +514,9 @@ function setMonOff() {
 
 // ---------- Librerías ----------
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-function espOk(arch) { return (arch || []).some(a => a === '*' || a.toLowerCase().includes('esp32')); }
+// ¿La librería declara la arquitectura de la placa elegida (esp32, avr, rp2040) o todas (*)?
+const famShort = () => Boards.familyOf(board()).name.replace(/ \(.*/, '');
+function espOk(arch) { const a0 = Boards.familyOf(board()).arch; return (arch || []).some(a => a === '*' || a.toLowerCase().includes(a0)); }
 
 async function refreshInstalled() {
   const r = await api.cliJson(['lib', 'list']);
@@ -537,7 +589,7 @@ async function search(q) {
     const c = el('div', 'card');
     const h = el('h4', null, l.name);
     const arch = lt.architectures || [];
-    h.append(el('span', 'badge ' + (espOk(arch) ? 'ok' : 'err'), espOk(arch) ? (arch.includes('*') ? 'Todas las placas' : 'ESP32 ✓') : 'No declara ESP32'));
+    h.append(el('span', 'badge ' + (espOk(arch) ? 'ok' : 'err'), espOk(arch) ? (arch.includes('*') ? 'Todas las placas' : famShort() + ' ✓') : 'No declara ' + famShort()));
     c.append(h);
     c.append(el('p', null, `${lt.author || ''} · v${lt.version || '?'}`));
     if (lt.sentence) c.append(el('p', null, lt.sentence));
@@ -562,7 +614,7 @@ async function renderInstalled() {
     const c = el('div', 'card');
     const h = el('h4', null, L.name);
     h.append(el('span', 'badge info', 'v' + L.version));
-    if (L.architectures && !espOk(L.architectures)) h.append(el('span', 'badge warn', 'No declara ESP32'));
+    if (L.architectures && !espOk(L.architectures)) h.append(el('span', 'badge warn', 'No declara ' + famShort()));
     c.append(h);
     if (L.sentence) c.append(el('p', null, L.sentence));
     const line = el('div', 'libline');
@@ -618,7 +670,7 @@ async function scanIncludes() {
     if (local.has(h)) t.append(el('span', 'badge ok', 'Archivo del sketch'));
     else if (provides.has(h)) {
       const L = provides.get(h);
-      t.append(el('span', 'badge ok', L.location === 'user' ? 'Instalada' : 'Viene con el ESP32'));
+      t.append(el('span', 'badge ok', L.location === 'user' ? 'Instalada' : 'Viene con ' + famShort()));
       c.append(el('p', null, `${L.name} v${L.version}`));
     } else if (SYSTEM_HEADERS.test(h)) t.append(el('span', 'badge info', 'Del sistema'));
     else {
@@ -635,7 +687,9 @@ async function scanIncludes() {
 function renderTemplates() {
   const list = $('tplList');
   list.innerHTML = '';
-  for (const t of Templates.TEMPLATES) {
+  const b = board();
+  // Sin "any", las plantillas usan WiFi/Bluetooth del ESP32 y no se muestran para otras familias.
+  for (const t of Templates.TEMPLATES.filter(t => t.any || b.family === 'esp32')) {
     const c = el('div', 'card');
     const h = el('h4', null, t.name);
     if (t.boards) h.append(el('span', 'badge warn', 'Solo ' + t.boards.map(id => BOARDS.find(b => b.id === id).name).join(', ')));
@@ -682,12 +736,19 @@ function findHeader(h) {
 
 // ---------- Arranque ----------
 async function init() {
-  for (const b of BOARDS) $('board').append(new Option(b.name, b.id));
+  for (const [fid, fam] of Object.entries(Boards.FAMILIES)) {
+    const g = document.createElement('optgroup');
+    g.label = fam.name;
+    // Placas sin probar con hardware real: se dice en la lista (compilar sí está probado en la CI).
+    for (const b of BOARDS.filter(x => x.family === fid)) g.append(new Option(b.name + (b.tested || fid === 'esp32' ? '' : ' (sin probar)'), b.id));
+    $('board').append(g);
+  }
   $('board').value = store.get('board', 'esp32');
   $('partition').value = store.get('partition', 'default');
   $('baud').value = store.get('baud', '115200');
 
-  $('board').onchange = () => { store.set('board', $('board').value); updateStatus(); window.V4?.renderPins(); };
+  $('board').onchange = onBoardChange;
+  $('btnDetect').onclick = detectBoard;
   $('partition').onchange = () => { store.set('partition', $('partition').value); updateStatus(); };
   $('cdc').onchange = updateStatus;
   $('port').onchange = onPortChange;

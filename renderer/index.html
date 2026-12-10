@@ -20,6 +20,7 @@
       <label>Placa
         <select id="board"></select>
       </label>
+      <button id="btnDetect" class="icon" title="Detectar qué placa está en el puerto elegido (la reinicia un momento)" aria-label="Detectar placa">🔍</button>
       <label>Puerto
         <select id="port"><option value="">— ninguno —</option></select>
       </label>
@@ -87,7 +88,7 @@
           <input id="searchQ" placeholder="Nombre, sensor o archivo .h" aria-label="Buscar librería">
           <button>Buscar</button>
         </form>
-        <label class="check"><input type="checkbox" id="onlyEsp" checked> Solo compatibles con ESP32</label>
+        <label class="check"><input type="checkbox" id="onlyEsp" checked> <span id="onlyEspText">Solo compatibles con ESP32</span></label>
         <div id="searchList" class="list"></div>
       </div>
 
@@ -190,10 +191,11 @@
     <span id="stCore"></span>
     <span id="stMem" hidden></span>
     <span class="spacer"></span>
-    <span>Esp32Studio v5.3 · hecho por <b>Luchotekk.Company</b></span>
+    <span>Esp32Studio v5.4 · hecho por <b>Luchotekk.Company</b></span>
   </footer>
 
   <script src="../node_modules/monaco-editor/min/vs/loader.js"></script>
+  <script src="boards.js"></script>
   <script src="errors.js"></script>
   <script src="plot.js"></script>
   <script src="snippets.js"></script>

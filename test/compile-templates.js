@@ -18,6 +18,7 @@ for (const t of TEMPLATES.filter(t => !only || only.includes(t.id))) {
   }
   for (const fqbn of boards) {
     if (t.boards && !t.boards.includes(fqbn.split(':')[2])) continue; // plantilla solo para ciertas placas
+    if (!t.any && !fqbn.startsWith('esp32:')) continue; // sin "any": usa WiFi/Bluetooth del ESP32
     try {
       // build-path propio por placa: arduino-cli falla al reusar la carpeta con otra placa.
       const build = path.join(root, 'build', t.id + '-' + fqbn.replace(/\W/g, '_'));

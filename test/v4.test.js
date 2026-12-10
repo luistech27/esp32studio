@@ -53,3 +53,16 @@ test('particiones: huge_app y offsets vacíos', () => {
   assert.deepEqual(auto.map(r => r.offset), [0x9000, 0x10000, 0x110000]);
   assert.equal(Flash.fsPartition('app0, app, ota_0, 0x10000, 3M,'), null);
 });
+
+test('pines AVR y Pico: A0, PWM, solo analógico y Serial', () => {
+  const uno = Pins.check('void setup(){ pinMode(0, OUTPUT); analogWrite(7, 100); analogRead(0); analogRead(A2); }', 'uno');
+  assert.ok(uno.some(f => f.gpio === 0 && /RX/.test(f.msg)));
+  assert.ok(uno.some(f => f.gpio === 7 && /no tiene PWM/.test(f.msg) && /D3/.test(f.msg)));
+  assert.ok(!uno.some(f => f.fn === 'analogRead'), 'analogRead(0) y A2 son válidos');
+  const nano = Pins.check('void setup(){ pinMode(A7, INPUT); }', 'nano-old');
+  assert.ok(nano.some(f => /A7 es solo analógico/.test(f.msg)));
+  const pico = Pins.check('void setup(){ analogRead(5); digitalWrite(23, HIGH); analogRead(A0); }', 'pico');
+  assert.ok(pico.some(f => /GP5 no tiene ADC/.test(f.msg) && /GP26/.test(f.msg)));
+  assert.ok(pico.some(f => /GP23 no existe/.test(f.msg)));
+  assert.equal(Pins.table('mega').find(p => p.gpio === 54).label, 'A0');
+});

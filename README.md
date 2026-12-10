@@ -1,6 +1,6 @@
 # Esp32Studio
 
-Editor y cargador de programas para placas **ESP32** en Windows, hecho para no perder horas buscando librerías que no funcionan.
+Editor y cargador de programas para placas **ESP32, Arduino y Raspberry Pi Pico** en Windows y Linux, hecho para no perder horas buscando librerías que no funcionan.
 
 Hecho por **Luchotekk.Company**.
 
@@ -36,6 +36,24 @@ Hecho por **Luchotekk.Company**.
 4. La carga por WiFi (OTA) necesita `python3`, que ya viene en casi todas las distribuciones.
 
 No necesitas Arduino IDE ni arduino-cli: el instalador ya lo trae.
+
+## Novedades v5.4: más placas
+
+- **Arduino UNO, Nano (bootloader nuevo y viejo), Mega 2560 y Raspberry Pi Pico**, además de los ESP32. El soporte de cada familia se instala solo la primera vez que eliges una de sus placas.
+- **Detectar placa:** los UNO, Mega y Pico originales se reconocen solos por su USB. El botón 🔍 pregunta a la placa qué es: reconoce cualquier ESP32 (aunque tenga chip CH340) y los Arduino Nano/UNO/Mega clones.
+- **Cada placa muestra solo lo que tiene:** sin partición ni WiFi en un UNO; las librerías se filtran por la arquitectura de la placa.
+- **Mapa de pines** del UNO, Nano, Mega y Pico (D0…, A0…, GP0…), con avisos: pines sin PWM, A6/A7 del Nano solo analógicos, D0/D1 ocupados por el USB.
+- **Plantillas para todas las placas:** Parpadeo (Blink) y Leer un sensor y graficarlo.
+- Errores de carga explicados: `not in sync` del Nano chino (botón para cambiar al bootloader viejo) y el Pico que no entra en modo carga.
+
+| Placa | Compila | Carga probada con placa real |
+|---|---|---|
+| ESP32-C6 | ✓ | ✓ |
+| ESP32 (30 pines), S3, C3 | ✓ | falta confirmar |
+| Arduino UNO, Nano, Mega | ✓ (CI) | sin probar |
+| Raspberry Pi Pico | ✓ (CI) | sin probar |
+
+Si cargaste a una de estas placas y funcionó (o falló), avísalo en un *issue* para actualizar la tabla.
 
 ## Novedades v5.3
 
