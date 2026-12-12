@@ -45,12 +45,12 @@ async function run(args, opts) {
   if (code === -2) noCli();
   return { code, text: streamBuf };
 }
-async function runOta(platformPath, ip, pass, bin) {
+async function runOta(platformPath, ip, pass, bin, fsImage) {
   streamId++;
   streamBuf = '';
   showBottom('out');
-  log(`\n> espota -i ${ip} -f ${bin}${pass ? ' -a ***' : ''}\n`, 'ok-line');
-  const code = await api.otaStream(streamId, platformPath, ip, pass, bin);
+  log(`\n> espota -i ${ip} -f ${bin}${pass ? ' -a ***' : ''}${fsImage ? ' -s' : ''}\n`, 'ok-line');
+  const code = await api.otaStream(streamId, platformPath, ip, pass, bin, fsImage);
   return { code, text: streamBuf };
 }
 function noCli() {
@@ -105,6 +105,9 @@ function updateStatus() {
   const b = board();
   $('cdcWrap').hidden = !b.nativeUsb;
   $('partition').closest('label').hidden = !b.partitions;
+  const custom = b.partitions && window.V4?.customPart();
+  $('partition').disabled = !!custom;
+  $('partition').title = custom ? 'El sketch tiene su propio partitions.csv (pestaña Proyecto)' : '';
   $('onlyEspText').textContent = 'Solo compatibles con ' + famShort();
   $('stBoard').textContent = `${b.name} · ${$('port').value || 'sin puerto'} · ${fqbn()}`;
   // Sin puerto: el selector se marca y Cargar se apaga y dice qué falta.
@@ -125,7 +128,8 @@ async function refreshPorts() {
   ports = (r.data?.detected_ports || []).map(p => p.port).filter(p => p.protocol === 'serial' || p.protocol === 'network');
   for (const ip of manualIps) if (!ports.some(p => p.address === ip)) ports.push({ address: ip, protocol: 'network', properties: {} });
   const sel = $('port');
-  const prev = sel.value || store.get('port', '');
+  // "Escribir IP…" no es un puerto: tras escribir la IP manda la guardada (si no, con un USB conectado se elegía el COM).
+  const prev = (sel.value !== '__ip' && sel.value) || store.get('port', '');
   sel.innerHTML = '<option value="">— ninguno —</option>';
   for (const p of ports) {
     const vid = (p.properties?.vid || '').replace(/^0x/i, '').toUpperCase();
@@ -344,6 +348,9 @@ async function compile(upload) {
   if (upload && monOn) await stopMonitor(); // el monitor ocupa el puerto
   const buildPath = await buildPathFor();
   const args = ['compile', '-b', fqbn(), '--warnings', 'default', '--build-path', buildPath];
+  // Tabla propia: el límite de tamaño del programa sale de ella, no del menú "Partición".
+  const cp = board().partitions && window.V4?.customPart();
+  if (cp) args.push('--build-property', 'upload.maximum_size=' + Flash.appSize(cp.model.getValue()));
   if (upload && !ota) args.push('-u', '-p', port);
   args.push(sketch.dir);
   const t0 = Date.now();

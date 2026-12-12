@@ -66,3 +66,22 @@ test('pines AVR y Pico: A0, PWM, solo analógico y Serial', () => {
   assert.ok(pico.some(f => /GP23 no existe/.test(f.msg)));
   assert.equal(Pins.table('mega').find(p => p.gpio === 54).label, 'A0');
 });
+
+test('particiones propias: tabla de 4 MB con y sin OTA', () => {
+  const t = Flash.makeTable(1280, true);
+  assert.equal(t.app, 1280 * 1024);
+  assert.equal(t.fs, Flash.USABLE - 2 * t.app);
+  const rows = Flash.parse(t.csv);
+  assert.deepEqual(rows.map(r => r.name), ['nvs', 'otadata', 'app0', 'app1', 'spiffs', 'coredump']);
+  for (let i = 1; i < rows.length; i++) assert.ok(rows[i].offset >= rows[i - 1].offset + rows[i - 1].size, 'se pisan ' + rows[i].name);
+  assert.equal(rows.at(-1).offset + rows.at(-1).size, 0x400000);
+  assert.equal(Flash.appSize(t.csv), t.app);
+  assert.ok(Flash.hasOta(t.csv));
+  assert.deepEqual(Flash.fsPartition(t.csv), rows[4]);
+  const big = Flash.makeTable(3968, false);
+  assert.equal(big.fs, 0);
+  assert.equal(Flash.fsPartition(big.csv), null);
+  assert.ok(!Flash.hasOta(big.csv));
+  assert.ok(Flash.makeTable(2048, true).error);
+  assert.ok(Flash.makeTable(512, false).error);
+});

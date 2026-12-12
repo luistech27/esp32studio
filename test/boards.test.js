@@ -65,3 +65,10 @@ test('plantillas de robótica: pines de cada placa, sin marcadores sueltos', () 
   assert.doesNotMatch(uno, /divisor/);
   assert.match(Templates.forBoard(Templates.TEMPLATES.find(t => t.id === 'robot-obstacles'), Boards.byId('esp32c6'))['main.ino'], /divisor/);
 });
+
+test('plantillas: web-fs trae OTA completo y la de LED no', () => {
+  const { TEMPLATES } = require('../renderer/templates.js');
+  const code = id => TEMPLATES.find(t => t.id === id).files['main.ino'];
+  for (const s of ['#include <ArduinoOTA.h>', 'ArduinoOTA.begin()', 'ArduinoOTA.handle()']) assert.ok(code('web-fs').includes(s), s);
+  assert.ok(!code('web').includes('ArduinoOTA'));
+});

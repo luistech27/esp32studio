@@ -157,3 +157,13 @@ button.warnb { border-color: #fbbf24; color: #fde68a; }
 .ficha table.pins td:first-child { color: var(--text); font-weight: 600; }
 .ficha .warn-line { color: var(--warn); font-size: 12px; }
 .ficha button { margin-top: 4px; }
+/* v5.7: editor de particiones */
+.part-editor { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.part-editor summary { cursor: pointer; font-weight: 600; }
+.part-slider { display: flex; flex-direction: column; gap: 2px; margin: 8px 0 4px; text-align: left; }
+.part-slider input { width: 100%; }
+.part-bar { display: flex; height: 14px; border-radius: 4px; overflow: hidden; background: var(--line); }
+.part-bar span { display: block; height: 100%; }
+.pb-app { background: #22d3ee; }
+.pb-ota { background: #0e7490; }
+.pb-fs { background: #a78bfa; }

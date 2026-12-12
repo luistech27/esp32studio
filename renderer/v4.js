@@ -1,6 +1,6 @@
 /* global api, $, el, store, Pins, Crash, Flash, BOARDS, board, fqbn, sketch, models, editor, openFile, log, showBottom,
    updateStatus, refreshInstalled, installedNames, run, banner, busy, monOn, stopMonitor, isNet, buildPathFor, buildProps, streamId, streamBuf,
-   monaco, setCount, scanIncludes, EXE, Boards, onBoardChange */
+   monaco, setCount, scanIncludes, EXE, Boards, onBoardChange, addModel, renderFiles, currentPath, runOta, reopenWifiMonitor */
 // v4: mapa de pines, decodificador de fallos, subir archivos LittleFS y esp32studio.json. Va después de app.js.
 const V4 = (() => {
   const allModels = () => [...models.values()];
@@ -63,6 +63,7 @@ const V4 = (() => {
   }
   function renderPins() {
     markEditor();
+    renderPart();
     if ($('tab-pins').hidden) return;
     const box = $('pinIssues');
     box.innerHTML = '';
@@ -106,7 +107,9 @@ const V4 = (() => {
   }
   // Al abrir: aplica placa y opciones guardadas y ofrece instalar las librerías en su versión.
   async function sketchOpened(s) {
-    $('btnFs').hidden = !s.hasData || !board().fs; // LittleFS por USB: solo ESP32
+    $('btnFs').hidden = !s.hasData || !board().fs; // LittleFS por USB o WiFi: solo ESP32
+    const cp = customPart();
+    if (cp) { const csv = cp.model.getValue(); $('partOta').checked = Flash.hasOta(csv); $('partApp').max = Flash.hasOta(csv) ? 1984 : 3968; $('partApp').value = Flash.appSize(csv) / 1024; }
     clearCrash();
     renderPins();
     scanIncludes(); // llena el contador de librerías que faltan en "Proyecto"
@@ -178,8 +181,7 @@ const V4 = (() => {
   async function uploadFs() {
     if (busy || !sketch) return;
     const port = $('port').value;
-    if (!port || port === '__ip') return alert('Elige el puerto COM de la placa.');
-    if (isNet()) return alert('Subir archivos solo funciona por USB por ahora.');
+    if (!port || port === '__ip') return alert('Elige el puerto de la placa (COM o WiFi).');
     busy = true;
     $('btnVerify').disabled = $('btnUpload').disabled = $('btnFs').disabled = true;
     try { await doUploadFs(port); } finally {
@@ -210,19 +212,78 @@ const V4 = (() => {
     const t0 = Date.now();
     let { code } = await runTool(`mklittlefs (${kb(size)} en ${kb(part.size)})`, prop('runtime.tools.mklittlefs.path') + '/mklittlefs' + EXE,
       ['-c', sketch.dir + '/data', '-p', '256', '-b', '4096', '-s', String(part.size), img]);
-    if (code === 0) {
+    const net = isNet();
+    if (code === 0 && net) {
+      // Por WiFi: la placa tiene que tener ArduinoOTA corriendo (plantilla OTA); misma clave que al cargar.
+      ({ code } = await runOta(prop('runtime.platform.path'), port, await api.otaPass(sketch.dir), img, true));
+    } else if (code === 0) {
       const off = '0x' + part.offset.toString(16);
       ({ code } = await runTool(`esptool → ${port} en ${off}`, `${prop('runtime.tools.esptool_py.path')}/${prop('tools.esptool_py.cmd')}`,
         ['--chip', prop('build.mcu'), '--port', port, '--baud', prop('upload.speed'), 'write_flash', '-z', off, img]));
     }
     const secs = ((Date.now() - t0) / 1000).toFixed(1);
     if (code === 0) log(`\n✔ Archivos subidos en ${secs} s\n`, 'ok-line');
+    else if (net) fail('No se pudieron subir los archivos por WiFi.', 'El programa de la placa tiene que tener OTA (plantilla "OTA + Monitor por WiFi") y la misma partición con la que lo cargaste.');
     else fail('No se pudieron subir los archivos.', 'Si dice que no encuentra la placa, mantén BOOT al empezar la carga o cierra otros programas que usen el puerto.');
-    if (code === 0 && was) { showBottom('mon'); await new Promise(r => setTimeout(r, 1500)); await api.monReopen(); }
+    if (code === 0 && was) {
+      showBottom('mon');
+      if (net) return reopenWifiMonitor();
+      await new Promise(r => setTimeout(r, 1500));
+      await api.monReopen();
+    }
   }
+
+  // ---------- Editor de particiones (partitions.csv del sketch) ----------
+  const customPart = () => [...models.values()].find(e => e.name === 'partitions.csv');
+  const mb = n => (n / 1048576).toFixed(2) + ' MB';
+  function partTable() {
+    $('partApp').max = $('partOta').checked ? 1984 : 3968; // el navegador ajusta el valor si se pasa
+    return Flash.makeTable(Number($('partApp').value), $('partOta').checked);
+  }
+  function renderPart() {
+    $('partEditor').hidden = !sketch || !board().partitions;
+    const t = partTable();
+    $('partReset').hidden = !customPart();
+    $('partAppVal').textContent = t.app ? mb(t.app) : '';
+    const pct = n => (n / Flash.USABLE * 100).toFixed(1) + '%';
+    $('partEditor').querySelector('.pb-app').style.width = pct(t.app || 0);
+    $('partEditor').querySelector('.pb-ota').style.width = pct(t.ota ? t.app : 0);
+    $('partEditor').querySelector('.pb-fs').style.width = pct(t.fs || 0);
+    const info = t.error ? [t.error] : [`Programa ${mb(t.app)}${t.ota ? ' · copia para OTA ' + mb(t.app) : ''} · Archivos ${t.fs ? mb(t.fs) : 'sin espacio'}`];
+    if (!t.error && !t.ota) info.push('Sin OTA no podrás cargar por WiFi.');
+    if (customPart()) info.push('Este sketch usa su partitions.csv; "Partición" no se aplica.');
+    $('partInfo').textContent = info.join(' ');
+    $('partSave').disabled = !!t.error;
+  }
+  async function savePart() {
+    const t = partTable();
+    if (t.error || !sketch) return;
+    const file = sketch.dir + '/partitions.csv';
+    await api.writeFile(file, t.csv);
+    const cp = customPart();
+    if (cp) { cp.model.setValue(t.csv); cp.saved = cp.model.getAlternativeVersionId(); } else addModel({ name: 'partitions.csv', path: file, content: t.csv });
+    renderFiles();
+    updateStatus();
+    renderPart();
+    log(`\n✔ partitions.csv guardado: programa ${mb(t.app)}, archivos ${t.fs ? mb(t.fs) : 'ninguno'}. Carga por USB una vez para aplicar la tabla nueva.\n`, 'ok-line');
+  }
+  async function resetPart() {
+    const cp = customPart();
+    if (!cp || !confirm('¿Borrar partitions.csv del sketch y volver a usar "Partición"?')) return;
+    await api.removePartitions(sketch.dir);
+    cp.model.dispose();
+    models.delete(cp.path);
+    if (currentPath === cp.path) openFile(sketch.files[0].path);
+    renderFiles();
+    updateStatus();
+    renderPart();
+  }
+  $('partApp').oninput = $('partOta').onchange = renderPart;
+  $('partSave').onclick = savePart;
+  $('partReset').onclick = resetPart;
 
   $('btnCrash').onclick = explainCrash;
   $('btnFs').onclick = uploadFs;
-  return { renderPins, afterCompile, sketchOpened, watchCrash, clearCrash };
+  return { renderPins, afterCompile, sketchOpened, watchCrash, clearCrash, customPart };
 })();
 window.V4 = V4;

@@ -14,7 +14,7 @@ const CLI = app.isPackaged && require('node:fs').existsSync(BUNDLED_CLI) ? BUNDL
 const REPO = 'luistech27/esp32studio';
 // Índices de núcleos que no vienen en arduino-cli: ESP32 (Espressif) y Raspberry Pi Pico (Earle Philhower).
 const ESP32_URL = 'https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json,https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json';
-const SKETCH_EXT = ['.ino', '.h', '.hpp', '.cpp', '.c'];
+const SKETCH_EXT = ['.ino', '.h', '.hpp', '.cpp', '.c', '.csv']; // .csv: partitions.csv propia
 
 // AppImage no instala el ayudante del sandbox de Chromium y Ubuntu 23.10+ bloquea el otro método:
 // sin esto la app no abre. Solo carga archivos locales (sin navegación ni nodeIntegration).
@@ -91,9 +91,10 @@ function streamProc(id, p, resolve) {
 }
 // Carga por WiFi con espota del núcleo ESP32: acepta cualquier IP, no solo las que detecta mDNS
 // (arduino-cli upload -l network falla con "port not found" si la placa no fue detectada).
-ipcMain.handle('ota:stream', (_e, id, platformPath, ip, pass, bin) => new Promise(resolve => {
+ipcMain.handle('ota:stream', (_e, id, platformPath, ip, pass, bin, fsImage) => new Promise(resolve => {
   const args = ['-r', '-i', ip, '-f', bin];
   if (pass) args.push('-a', pass);
+  if (fsImage) args.push('-s'); // imagen LittleFS: va a la partición de archivos, no al programa
   // Igual que platform.txt del núcleo: espota.exe en Windows, python3 espota.py en Linux.
   const p = WIN ? spawn(path.join(platformPath, 'tools', 'espota.exe'), args, { windowsHide: true })
     : spawn('python3', [path.join(platformPath, 'tools', 'espota.py'), ...args]);
@@ -251,6 +252,8 @@ ipcMain.handle('fs:write', (_e, file, content) => fs.writeFile(file, content, 'u
 // Lee archivos de la carpeta de compilación (partitions.csv) y comprueba si existe el .elf.
 const inBuild = f => path.resolve(f).startsWith(path.join(app.getPath('userData'), 'build') + path.sep);
 ipcMain.handle('fs:readBuild', (_e, file) => (inBuild(file) ? fs.readFile(file, 'utf8').catch(() => null) : null));
+// Editor de particiones: "usar la del menú" borra solo partitions.csv de la carpeta del sketch.
+ipcMain.handle('fs:removePartitions', (_e, dir) => fs.rm(path.join(dir, 'partitions.csv'), { force: true }));
 ipcMain.handle('fs:exists', (_e, file) => fs.stat(file).then(() => true, () => false));
 // Tamaño total de la carpeta data/ del sketch.
 ipcMain.handle('fs:dataSize', async (_e, dir) => {

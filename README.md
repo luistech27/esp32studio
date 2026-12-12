@@ -37,6 +37,12 @@ Hecho por **Luchotekk.Company**.
 
 No necesitas Arduino IDE ni arduino-cli: el instalador ya lo trae.
 
+## Novedades v5.7: archivos por WiFi, particiones y más plantillas
+
+- **Subir `data/` por WiFi:** el botón 📁 también funciona con un puerto de red (OTA). La placa tiene que tener OTA corriendo; la plantilla *Servidor web con archivos (LittleFS)* ya lo trae.
+- **Editor de particiones** (pestaña Proyecto, placas ESP32 de 4 MB): una barra para repartir la flash entre el programa, la copia para OTA y los archivos. Se guarda como `partitions.csv` en el sketch y se usa en vez de "Partición"; "Usar la del menú" la quita.
+- **Plantillas nuevas:** ESP-NOW (placas que se hablan sin router, con el mismo sketch en todas) y Deep sleep (despierta por tiempo o con un botón y cuenta los despertares).
+
 ## Novedades v5.6: robótica básica
 
 - **Plantillas de robótica para todas las placas** (ESP32, UNO, Nano, Mega y Pico), con los pines ya puestos según la placa elegida: motor DC con L298N/TB6612, motor paso a paso 28BYJ-48, robot que esquiva obstáculos (2 motores + HC-SR04), leer un encoder y control PID de velocidad.
@@ -174,8 +180,7 @@ npm run check-libs  # verifica que las librerías recomendadas existan y declare
 
 ## Ideas para después
 
-- Subir archivos LittleFS por WiFi.
-- Editor de particiones propias.
+- Particiones para placas de 8 y 16 MB.
 
 ## Licencia
 

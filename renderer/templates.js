@@ -451,12 +451,13 @@ void loop() { server.handleClient(); }
     },
     {
       id: 'web-fs', name: 'Servidor web con archivos (LittleFS)',
-      desc: 'Sirve la página de la carpeta data/ desde la flash. Edita data/index.html y súbela con "📁 Subir archivos".',
+      desc: 'Sirve la página de la carpeta data/ desde la flash. Edita data/index.html y súbela con "📁 Subir data/" (por USB, o por WiFi después de la primera carga).',
       libs: [],
       files: {
         'main.ino': `#include <WiFi.h>
 #include <WebServer.h>
 #include <LittleFS.h>
+#include <ArduinoOTA.h>
 #include "secrets.h"
 
 WebServer server(80);
@@ -481,9 +482,18 @@ ${CONNECT}
   });
   server.begin();
   Serial.println("Abre en el navegador: http://" + WiFi.localIP().toString());
+
+  // OTA: después de la primera carga por USB, el programa y data/ se suben por WiFi.
+  ArduinoOTA.setHostname(OTA_NAME);
+  ArduinoOTA.setPassword(OTA_PASS);
+  ArduinoOTA.onStart([] { LittleFS.end(); });  // suelta los archivos antes de reescribirlos
+  ArduinoOTA.begin();
 }
 
-void loop() { server.handleClient(); }
+void loop() {
+  server.handleClient();
+  ArduinoOTA.handle();
+}
 `,
         'secrets.h': SECRETS,
         'data/index.html': `<!doctype html>
@@ -612,6 +622,109 @@ void loop() {
 }
 `,
         'secrets.h': SECRETS,
+      },
+    },
+    {
+      id: 'espnow', name: 'ESP-NOW (placas que se hablan sin router)',
+      desc: 'Carga el mismo sketch en 2 o más ESP32: se mandan mensajes entre ellas sin WiFi ni router, hasta ~100 m. Lo que escribas en el monitor llega a las demás.',
+      libs: [],
+      files: {
+        'main.ino': `#include <WiFi.h>
+#include <esp_now.h>
+
+// Todas las placas mandan a la dirección "de todos" (broadcast): no hay que copiar MACs.
+const uint8_t TODOS[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+unsigned long enviados = 0, antes = 0;
+
+// Llega un mensaje de otra placa.
+void alRecibir(const esp_now_recv_info_t *info, const uint8_t *datos, int largo) {
+  char mac[18];
+  snprintf(mac, sizeof(mac), "%02X:%02X:%02X:%02X:%02X:%02X",
+           info->src_addr[0], info->src_addr[1], info->src_addr[2], info->src_addr[3], info->src_addr[4], info->src_addr[5]);
+  Serial.printf("De %s (%d dBm): %.*s\\n", mac, info->rx_ctrl->rssi, largo, (const char *)datos);
+}
+
+void enviar(const String &texto) {
+  esp_err_t r = esp_now_send(TODOS, (const uint8_t *)texto.c_str(), min((int)texto.length(), 250));  // máx. 250 bytes
+  if (r != ESP_OK) Serial.printf("No se pudo enviar (%s)\\n", esp_err_to_name(r));
+}
+
+void setup() {
+  Serial.begin(115200);
+  WiFi.mode(WIFI_STA);  // ESP-NOW usa la radio WiFi, pero sin conectarse a ninguna red
+  WiFi.disconnect();
+  delay(100);
+  Serial.println("Mi MAC: " + WiFi.macAddress());
+  if (esp_now_init() != ESP_OK) { Serial.println("ESP-NOW no arrancó"); return; }
+  esp_now_register_recv_cb(alRecibir);
+  esp_now_peer_info_t todos = {};
+  memcpy(todos.peer_addr, TODOS, 6);
+  todos.channel = 0;  // el canal actual; todas las placas deben estar en el mismo
+  esp_now_add_peer(&todos);
+}
+
+void loop() {
+  // Lo que escribas en el monitor serie se manda a las otras placas.
+  if (Serial.available()) {
+    String linea = Serial.readStringUntil('\\n');
+    linea.trim();
+    if (linea.length()) enviar(linea);
+  }
+  if (millis() - antes > 3000) {
+    antes = millis();
+    enviar("Hola #" + String(++enviados) + " de " + WiFi.macAddress());
+  }
+}
+`,
+      },
+    },
+    {
+      id: 'deep-sleep', name: 'Deep sleep (bajo consumo, a batería)',
+      desc: 'Duerme gastando microamperios y despierta cada 10 s o con un botón. Cuenta cuántas veces despertó aunque se apague la CPU.',
+      libs: [],
+      files: {
+        'main.ino': `// Deep sleep: la placa casi se apaga y al despertar arranca de nuevo desde setup().
+// Ojo: mientras duerme, el USB se desconecta (el monitor vuelve cuando despierta).
+#include <esp_sleep.h>
+
+const int SEGUNDOS = 10;
+#if CONFIG_IDF_TARGET_ESP32 || CONFIG_IDF_TARGET_ESP32S3
+const int BOTON = 0;  // el botón BOOT de la placa
+#else
+const int BOTON = 4;  // C3 / C6: botón entre GPIO4 y GND, con resistencia de 10 kΩ a 3.3 V
+#endif
+
+RTC_DATA_ATTR int despertares = 0;  // RTC_DATA_ATTR: sobrevive al deep sleep (no a quitar la energía)
+
+void setup() {
+  Serial.begin(115200);
+  // Espera hasta 3 s a que el monitor se conecte: al despertar, el USB tarda en volver a aparecer.
+  for (unsigned long t0 = millis(); !Serial && millis() - t0 < 3000;) delay(10);
+  despertares++;
+  const char *motivo = "encendido o reinicio";
+  switch (esp_sleep_get_wakeup_cause()) {
+    case ESP_SLEEP_WAKEUP_TIMER: motivo = "temporizador"; break;
+    case ESP_SLEEP_WAKEUP_EXT0:
+    case ESP_SLEEP_WAKEUP_GPIO: motivo = "botón"; break;
+    default: break;
+  }
+  Serial.printf("Despertar #%d por %s\\n", despertares, motivo);
+
+  // Aquí va tu trabajo: leer un sensor, mandarlo por WiFi o ESP-NOW…
+
+  esp_sleep_enable_timer_wakeup(SEGUNDOS * 1000000ULL);
+#if CONFIG_IDF_TARGET_ESP32 || CONFIG_IDF_TARGET_ESP32S3
+  esp_sleep_enable_ext0_wakeup((gpio_num_t)BOTON, 0);  // 0: despierta al presionar (pin a GND)
+#else
+  esp_deep_sleep_enable_gpio_wakeup(1ULL << BOTON, ESP_GPIO_WAKEUP_GPIO_LOW);
+#endif
+  Serial.printf("Durmiendo %d s (o hasta presionar el botón en GPIO%d)…\\n", SEGUNDOS, BOTON);
+  Serial.flush();
+  esp_deep_sleep_start();
+}
+
+void loop() {}  // nunca llega aquí: cada despertar empieza en setup()
+`,
       },
     },
     {
