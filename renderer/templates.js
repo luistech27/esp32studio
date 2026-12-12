@@ -686,6 +686,7 @@ void loop() {
         'main.ino': `// Deep sleep: la placa casi se apaga y al despertar arranca de nuevo desde setup().
 // Ojo: mientras duerme, el USB se desconecta (el monitor vuelve cuando despierta).
 #include <esp_sleep.h>
+#include <esp_idf_version.h>
 
 const int SEGUNDOS = 10;
 #if CONFIG_IDF_TARGET_ESP32 || CONFIG_IDF_TARGET_ESP32S3
@@ -715,6 +716,8 @@ void setup() {
   esp_sleep_enable_timer_wakeup(SEGUNDOS * 1000000ULL);
 #if CONFIG_IDF_TARGET_ESP32 || CONFIG_IDF_TARGET_ESP32S3
   esp_sleep_enable_ext0_wakeup((gpio_num_t)BOTON, 0);  // 0: despierta al presionar (pin a GND)
+#elif ESP_IDF_VERSION_MAJOR >= 6  // núcleo ESP32 4.x: la función cambió de nombre
+  esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(1ULL << BOTON, ESP_GPIO_WAKEUP_GPIO_LOW);
 #else
   esp_deep_sleep_enable_gpio_wakeup(1ULL << BOTON, ESP_GPIO_WAKEUP_GPIO_LOW);
 #endif
