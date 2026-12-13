@@ -14,6 +14,8 @@ Hecho por **Luchotekk.Company**.
 | ![Buscar librerías](docs/capturas/4-buscar-librerias.png) Buscar librerías | ![Librerías instaladas](docs/capturas/5-librerias-instaladas.png) Librerías instaladas |
 | ![Proyecto](docs/capturas/6-proyecto.png) Revisar includes | ![Monitor serie](docs/capturas/7-monitor-serie.png) Monitor serie |
 | ![Bluetooth BLE](docs/capturas/8-bluetooth-ble.png) Terminal Bluetooth BLE | ![Gráfica](docs/capturas/9-grafica.png) Gráfica del monitor |
+| ![Ficha de componente](docs/capturas/10-fichas.png) Ficha de componente con los pines de tu placa | ![Plantillas de robótica](docs/capturas/11-robotica.png) Plantillas de robótica |
+| ![Ajuste PID](docs/capturas/12-ajuste-pid.png) Ajuste PID en vivo | ![Editor de particiones](docs/capturas/13-particiones.png) Editor de particiones |
 
 </details>
 

@@ -49,6 +49,16 @@ const shots = {
   '7-monitor-serie': `showBottom('mon'); for (let i = 0; i < 6; i++) monAppend('Temperatura: ' + (24 + i * 0.3).toFixed(1) + ' C\\n');`,
   '8-bluetooth-ble': `showBottom('ble');`,
   '9-grafica': `showBottom('plot'); for (let i = 0; i < 160; i++) monAppend('Temperatura: ' + (24 + Math.sin(i / 9) * 3).toFixed(1) + ' C, Humedad=' + (55 + Math.cos(i / 13) * 8).toFixed(0) + '\\n');`,
+  '10-fichas': `$('board').value = 'esp32c6'; onBoardChange(); showSide('rec');
+    for (let i = 0; i < 40 && !$('recList').children.length; i++) await wait(500);
+    $('recFilter').value = 'hc-sr04'; renderRec(); $('recList').querySelector('details').open = true;`,
+  '11-robotica': `$('board').value = 'uno'; onBoardChange(); showSide('tpl');
+    [...$('tplList').querySelectorAll('h4')].find(h => /Robótica/.test(h.textContent)).scrollIntoView();`,
+  // Respuesta simulada de un PID: sube hasta el objetivo con un poco de sobrepaso.
+  '12-ajuste-pid': `showBottom('plot'); $('pidPanel').open = true;
+    for (let i = 0; i < 400; i++) { const v = 300 * (1 - Math.exp(-i / 35) * Math.cos(i / 18)); monAppend('Objetivo: 300 Velocidad: ' + v.toFixed(0) + ' Salida: ' + Math.min(255, 40 + (300 - v) * 0.9).toFixed(0) + '\\n'); }`,
+  '13-particiones': `$('board').value = 'esp32c6'; onBoardChange(); showSide('project'); $('partEditor').open = true;
+    $('partApp').value = 1408; $('partApp').oninput();`,
 };
 
 const only = process.argv[2]; // opcional: solo las capturas cuyo nombre contenga este texto
